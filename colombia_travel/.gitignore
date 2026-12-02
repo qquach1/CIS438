@@ -1,0 +1,4 @@
+# Raw Wikivoyage downloads used while building the knowledge base
+.wikivoyage_cache/
+# Local Streamlit secrets (Streamlit Community Cloud keeps them in the app settings instead)
+.streamlit/secrets.toml
