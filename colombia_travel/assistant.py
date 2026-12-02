@@ -87,6 +87,9 @@ IMPORTANT: The user only sees your final response. Include the complete answers 
 - For places to stay, present all the properties the accommodation agent found available on the user's dates, and no others.
 - Answer only the user's latest message: earlier answers are already on their screen. For example, if they asked about the weather and now ask about rooms, your reply is about rooms only, with no weather in it."""
 
+DELEGATE_REMINDER = ("Before you reply: unless the user's latest message is only a greeting or a question about what you "
+                     "can do, hand it to an agent now, even if you think you know the answer.")
+
 ROUTER_PROMPT = (
     "You are a router. Given the conversation so far, decide which agent should handle the user's latest message.\n"
     "- travel_info_agent: destinations, attractions, activities, food, transport, safety, culture or weather.\n"
@@ -130,7 +133,12 @@ def build_accommodation_agent(llm, sql_tools, db_summary: dict):
 
 def build_supervisor(llm, agents, checkpointer):
     def prompt(state) -> list[AnyMessage]:
-        return [SystemMessage(f"{SUPERVISOR_PROMPT}\n\n{today_line()}"), *state["messages"]]
+        messages = [SystemMessage(f"{SUPERVISOR_PROMPT}\n\n{today_line()}"), *state["messages"]]
+        if isinstance(state["messages"][-1], HumanMessage):
+            # a new question and nothing gathered for it yet: remind the supervisor to delegate, right where it
+            # decides (on its own, gpt-4.1 answered questions like "what is bandeja paisa?" from memory)
+            messages.append(SystemMessage(DELEGATE_REMINDER))
+        return messages
 
     return create_supervisor(
         agents=agents, model=llm, prompt=prompt, supervisor_name=SUPERVISOR,
@@ -206,7 +214,7 @@ class TravelAssistant:
 
     def __init__(self, model: str | None = None):
         self.model = model or chat_model_name()
-        vectorstore = open_vectorstore()
+        vectorstore = open_vectorstore(use_copy=True)
         if vectorstore is None:
             raise RuntimeError("The travel knowledge base hasn't been built yet: run  python build_knowledge_base.py")
         self.kb_chunks = vectorstore._collection.count()

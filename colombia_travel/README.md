@@ -18,6 +18,10 @@ Pick how the agents work together in the sidebar:
 Both remember the conversation, so follow-ups like "what's the weather there?" work. Turn on
 **Show agent steps** to watch the handoffs, tool calls and SQL queries.
 
+The look is warm and bright: a cream, mango and sunflower theme (`.streamlit/config.toml`), a banner photo of
+Cartagena, a **Discover Colombia** gallery of places and dishes whose cards ask about that place or dish, and a
+postcard photo on each answer that names a pictured place or dish.
+
 ## Run it locally
 
 From this folder:
@@ -60,7 +64,10 @@ places to stay to `HOTELS` in `build_hotels_db.py`.
 
 | File | What it does |
 |---|---|
-| `st_colombia.py` | Streamlit front end: chat, example questions, sidebar, agent steps |
+| `st_colombia.py` | Streamlit front end: banner, chat, example questions, photo gallery, sidebar, agent steps |
+| `photos.py` | The photos (with credits), which photo goes with an answer, and the banner and card HTML |
+| `css.py` | Styles for the banner, photo cards and postcards |
+| `.streamlit/config.toml` | The warm Colombian theme: colors, fonts and rounded corners |
 | `assistant.py` | The two agents, the supervisor and router graphs, and the prompts |
 | `tools.py` | Wikivoyage search, Open-Meteo weather, and the read-only SQL tools |
 | `config.py` | API key loading (`.env` or Streamlit secrets), model names, data paths |
@@ -76,3 +83,6 @@ places to stay to `HOTELS` in `build_hotels_db.py`.
 - Unlike the notebooks, the knowledge base uses OpenAI embeddings (`text-embedding-3-small`) instead of
   `BAAI/bge-large-en-v1.5`, so the app doesn't need PyTorch and fits on Streamlit Community Cloud.
 - Travel guide text © Wikivoyage contributors, CC BY-SA 4.0.
+- The photos are on Wikimedia Commons under free licenses (public domain, CC BY or CC BY-SA). They load from
+  Wikimedia's servers rather than being stored here, and the app credits each one (**Photo credits** under the
+  gallery, and a credit line under each postcard). The fonts load from Google Fonts.
