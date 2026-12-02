@@ -1,4 +1,4 @@
-streamlit>=1.66
+streamlit>=1.57
 langchain>=1.5,<2
 langchain-core>=1.8,<2
 langchain-openai>=1.7,<2
