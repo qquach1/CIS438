@@ -11,7 +11,10 @@ import streamlit as st
 st.set_page_config(page_title="Colombia Travel Assistant", page_icon="🇨🇴")
 
 from config import CHROMA_DIR, DB_PATH, chat_model_name, load_settings  # noqa: E402
+from css import CSS  # noqa: E402
+from photos import ALL_PHOTOS, FOODS, PHOTOS, PLACES, card_html, hero_html, photo_for, postcard_html  # noqa: E402
 
+AVATARS = {"assistant": "🦜", "user": "🧳"}
 AGENT_NAMES = {
     "travel_assistant": "Supervisor",
     "router_agent": "Router",
@@ -28,11 +31,9 @@ EXAMPLES = [
     "Which hotels in Cartagena have a room this weekend for under $150 a night?",
     "I'll be in Salento from December 18 to 20. What should I do there, and where can I stay?",
 ]
-FLAG_STRIPE = ('<div style="height:6px;border-radius:3px;margin:-0.5rem 0 1rem;'
-               'background:linear-gradient(90deg,#FCD116 0 50%,#003893 50% 75%,#CE1126 75%)"></div>')
 
-st.title("Colombia Travel Assistant")
-st.markdown(FLAG_STRIPE, unsafe_allow_html=True)
+st.html(CSS)
+st.html(hero_html())
 
 if not load_settings():
     st.error("No OpenAI API key found. Locally, put `OPENAI_API_KEY=sk-...` in a `.env` file in this folder or any "
@@ -63,10 +64,17 @@ def load_assistant(model: str) -> TravelAssistant:
 def new_conversation():
     st.session_state.thread_id = str(uuid.uuid4())
     st.session_state.history = []
+    st.session_state.gallery_open = True
+
+
+def fold_gallery():
+    """Once the chat starts, the photo gallery folds away so the conversation stays in view."""
+    st.session_state.gallery_open = False
 
 
 def queue_question(question: str):
     st.session_state.queued_question = question
+    fold_gallery()
 
 
 def progress_label(step) -> str:
@@ -108,10 +116,35 @@ def escape_dollars(text: str) -> str:
     return text.replace("$", r"\$")
 
 
-def render_sources(sources: list[dict]):
+def render_answer(answer: str, sources: list[dict], photo_key: str | None):
+    """The answer under its postcard photo, then the photo credit and the guides searched."""
+    photo = PHOTOS.get(photo_key) if photo_key else None
+    if photo:
+        st.html(postcard_html(photo))
+    st.markdown(escape_dollars(answer))
+    notes = [f"📷 {photo.credit_markdown()}"] if photo else []
     if sources:
-        links = " · ".join(f"[{source['label']}]({source['url']})" for source in sources)
-        st.caption(f"Wikivoyage guides searched: {links}")
+        notes.append("Wikivoyage guides searched: " + " · ".join(f"[{s['label']}]({s['url']})" for s in sources))
+    if notes:
+        st.caption("  \n".join(notes))
+
+
+def render_gallery():
+    gallery = st.expander("Discover Colombia: places and food", icon="📸", key="gallery_open", on_change="rerun")
+    if not gallery.open:
+        return  # nothing to draw while it's folded
+    with gallery:
+        for tab, photos in zip(st.tabs(["🏙️ Places", "🍽️ Food"]), (PLACES, FOODS)):
+            with tab:
+                columns = st.columns(3)
+                for i, photo in enumerate(photos):
+                    with columns[i % 3]:
+                        st.html(card_html(photo))
+                        st.button(f"Ask about {photo.name}", key=f"ask-{photo.key}", on_click=queue_question,
+                                  args=(photo.question,), type="tertiary", icon=":material/chat_bubble:")
+        with st.popover("Photo credits", icon="📷", type="tertiary"):
+            st.markdown("Photos from Wikimedia Commons, used under their licenses:\n\n"
+                        + "\n".join(f"- {p.credit_markdown()}" for p in ALL_PHOTOS))
 
 
 # ---------------------------------------------------------------- page
@@ -145,38 +178,37 @@ with st.sidebar:
     st.caption(f"Model: {assistant.model}. Room availability and prices are demo data, not live rates. "
                "Travel guides © Wikivoyage contributors, CC BY-SA 4.0.")
 
-st.caption("Ask about destinations, things to do, the weather and where to stay, "
-           "from Cartagena's old town to the Amazon.")
-
 # The greeting stays at the top of every conversation, so earlier messages keep their place on the page
-with st.chat_message("assistant"):
-    st.markdown("¡Hola! I can tell you what to see and do across Colombia, check the live weather, "
-                "and find places to stay with rooms on your dates. Try one of these:")
+with st.chat_message("assistant", avatar=AVATARS["assistant"]):
+    st.markdown("¡Hola! I can tell you what to see, do and eat across Colombia, check the live weather, "
+                "and find places to stay with rooms on your dates. Try one of these, or browse the photos:")
     columns = st.columns(2)
     for i, example in enumerate(EXAMPLES):
         columns[i % 2].button(example, key=f"example-{i}", on_click=queue_question, args=(example,),
                               width="stretch", wrap=True)
+    render_gallery()
 
 for entry in st.session_state.history:
-    with st.chat_message(entry["role"]):
-        if entry["role"] == "assistant":
-            if show_steps and entry["steps"]:
-                with st.expander(entry["label"], icon=":material/account_tree:"):
-                    for step in entry["steps"]:
-                        render_step(step, entry["content"])
-            else:
-                st.caption(entry["label"])
-        st.markdown(escape_dollars(entry["content"]))
-        if entry["role"] == "assistant":
-            render_sources(entry["sources"])
+    with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):
+        if entry["role"] == "user":
+            st.markdown(escape_dollars(entry["content"]))
+            continue
+        if show_steps and entry["steps"]:
+            with st.expander(entry["label"], icon=":material/account_tree:"):
+                for step in entry["steps"]:
+                    render_step(step, entry["content"])
+        else:
+            st.caption(entry["label"])
+        render_answer(entry["content"], entry["sources"], entry.get("photo"))
 
-question = st.chat_input("Ask about travel in Colombia…") or st.session_state.pop("queued_question", None)
+question = (st.chat_input("Ask about travel in Colombia…", on_submit=fold_gallery)
+            or st.session_state.pop("queued_question", None))
 if question:
     st.session_state.history.append({"role": "user", "content": question})
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar=AVATARS["user"]):
         st.markdown(escape_dollars(question))
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         status = st.status("Thinking…", expanded=show_steps)
 
         def on_step(step):
@@ -192,12 +224,13 @@ if question:
             answer = f"Sorry, I couldn't answer that ({type(err).__name__}: {err})."
             st.error(answer)
             st.session_state.history.append({"role": "assistant", "content": answer, "label": "Something went wrong",
-                                             "steps": [], "sources": []})
+                                             "steps": [], "sources": [], "photo": None})
             st.stop()
         label = done_label(turn.agents)
         status.update(label=label, state="complete", expanded=False)
-        st.markdown(escape_dollars(turn.answer))
-        render_sources(turn.sources)
+        photo = photo_for(question, turn.answer)
+        render_answer(turn.answer, turn.sources, photo.key if photo else None)
 
     st.session_state.history.append({"role": "assistant", "content": turn.answer, "label": label,
-                                     "steps": turn.steps, "sources": turn.sources})
+                                     "steps": turn.steps, "sources": turn.sources,
+                                     "photo": photo.key if photo else None})

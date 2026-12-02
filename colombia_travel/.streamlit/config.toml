@@ -1,0 +1,23 @@
+# Warm Colombian theme: cream and mango like Cartagena's old town, sunflower yellow from the flag,
+# coffee-brown text. Streamlit reads this file from the app's own folder, locally and on Community Cloud.
+
+[theme]
+base = "light"
+primaryColor = "#E8590C"
+backgroundColor = "#FFF8EE"
+secondaryBackgroundColor = "#FFEBD2"
+textColor = "#3A2618"
+linkColor = "#C2410C"
+borderColor = "#F1D4B3"
+codeBackgroundColor = "#FFF1DD"
+showWidgetBorder = true
+baseRadius = "0.75rem"
+buttonRadius = "full"
+font = "Nunito:https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap"
+headingFont = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&display=swap"
+
+[theme.sidebar]
+backgroundColor = "#FFE3A3"
+secondaryBackgroundColor = "#FFF2CF"
+textColor = "#3A2618"
+borderColor = "#EFC468"

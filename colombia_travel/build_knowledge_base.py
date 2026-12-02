@@ -12,9 +12,14 @@ and stores the chunks in ./chroma with OpenAI embeddings. Each chunk starts with
 "<destination> › <section>" so a search hit says where it came from. Wikivoyage text is CC BY-SA.
 """
 import argparse
+import atexit
 import re
+import shutil
+import tempfile
 import time
 import unicodedata
+from functools import cache
+from pathlib import Path
 from urllib.parse import quote
 
 import requests
@@ -152,14 +157,30 @@ def guide_documents(title: str, destination: str, label: str, text: str) -> list
     return docs
 
 
-def open_vectorstore(create: bool = False):
-    """The Chroma collection, or None when it hasn't been built (and create is False)."""
+@cache
+def working_copy() -> Path:
+    """A private copy of the store for this process. Chroma writes bookkeeping rows to chroma.sqlite3 even when
+    it only reads, so the app searches a copy and the committed files in chroma/ stay unchanged."""
+    copy = Path(tempfile.mkdtemp(prefix="colombia-chroma-"))
+    shutil.copytree(CHROMA_DIR, copy, dirs_exist_ok=True)
+    atexit.register(shutil.rmtree, copy, ignore_errors=True)
+    return copy
+
+
+def open_vectorstore(create: bool = False, use_copy: bool = False):
+    """The Chroma collection, or None when it hasn't been built (and create is False).
+
+    use_copy opens working_copy() instead of chroma/ itself, for searching without touching the committed files.
+    """
     import chromadb
     from chromadb.config import Settings
     from langchain_chroma import Chroma
     from langchain_openai import OpenAIEmbeddings
 
-    client = chromadb.PersistentClient(path=str(CHROMA_DIR), settings=Settings(anonymized_telemetry=False))
+    if not (CHROMA_DIR / "chroma.sqlite3").exists() and not create:
+        return None
+    path = working_copy() if use_copy and not create else CHROMA_DIR
+    client = chromadb.PersistentClient(path=str(path), settings=Settings(anonymized_telemetry=False))
     exists = COLLECTION_NAME in [c.name for c in client.list_collections()]
     if not exists and not create:
         return None
