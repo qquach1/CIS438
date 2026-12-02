@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 # Run from this folder:  streamlit run st_colombia.py
 """Colombia Travel Assistant: a chat front end for the multi-agent travel assistant in assistant.py."""
+import inspect
 import json
 import uuid
 from datetime import date
@@ -59,6 +60,12 @@ def build_missing_data():
 @st.cache_resource(show_spinner="Starting the travel assistant…")
 def load_assistant(model: str) -> TravelAssistant:
     return TravelAssistant(model)
+
+
+def supported(element, **options) -> dict:
+    """Only the options this Streamlit version has. Buttons got `wrap` in 1.63; the course server runs 1.57."""
+    parameters = inspect.signature(element).parameters
+    return {name: value for name, value in options.items() if name in parameters}
 
 
 def new_conversation():
@@ -185,7 +192,7 @@ with st.chat_message("assistant", avatar=AVATARS["assistant"]):
     columns = st.columns(2)
     for i, example in enumerate(EXAMPLES):
         columns[i % 2].button(example, key=f"example-{i}", on_click=queue_question, args=(example,),
-                              width="stretch", wrap=True)
+                              width="stretch", **supported(st.button, wrap=True))
     render_gallery()
 
 for entry in st.session_state.history:

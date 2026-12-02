@@ -31,6 +31,7 @@ pip install -r requirements.txt
 streamlit run st_colombia.py
 ```
 
+It needs Streamlit 1.57 or newer; the class JupyterHub server has 1.57, and the app was tested on 1.57 and 1.66.
 The app reads `OPENAI_API_KEY` from the nearest `.env` file in this folder or any folder above it, so the
 repository's `.env` works. It uses `gpt-4.1`; set `OPENAI_MODEL` in `.env` to try another model.
 `gpt-4.1-mini` is cheaper, but in testing it dropped matching hotels when applying per-night price limits
@@ -82,6 +83,9 @@ places to stay to `HOTELS` in `build_hotels_db.py`.
 - The hotel database is opened read-only, so no SQL an agent writes can change it.
 - Unlike the notebooks, the knowledge base uses OpenAI embeddings (`text-embedding-3-small`) instead of
   `BAAI/bge-large-en-v1.5`, so the app doesn't need PyTorch and fits on Streamlit Community Cloud.
+- On Streamlit 1.57 the terminal may show `RuntimeError: Expected ASGI message 'http.response.start', but got
+  'http.response.body'` while the page loads. It comes from Streamlit's own web server (a one-line app logs it
+  too) and doesn't affect the app.
 - Travel guide text © Wikivoyage contributors, CC BY-SA 4.0.
 - The photos are on Wikimedia Commons under free licenses (public domain, CC BY or CC BY-SA). They load from
   Wikimedia's servers rather than being stored here, and the app credits each one (**Photo credits** under the
