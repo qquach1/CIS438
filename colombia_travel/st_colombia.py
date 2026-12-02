@@ -11,7 +11,8 @@ import streamlit as st
 
 st.set_page_config(page_title="Colombia Travel Assistant", page_icon="🇨🇴")
 
-from config import CHROMA_DIR, DB_PATH, chat_model_name, load_settings  # noqa: E402
+from config import (CHROMA_DIR, DB_PATH, OPENAI_URL, chat_model_name, endpoint_host, find_dotenv_file,  # noqa: E402
+                    load_settings)
 from css import CSS  # noqa: E402
 from photos import ALL_PHOTOS, FOODS, PHOTOS, PLACES, card_html, hero_html, photo_for, postcard_html  # noqa: E402
 
@@ -118,6 +119,23 @@ def render_step(step, answer: str = ""):
         st.caption(escape_dollars(shorten(step.detail, 500)))
 
 
+def endpoint_advice(err: Exception, model: str) -> str:
+    """What to do when the model server says 'no such model' (404) or rejects the key (401/403)."""
+    status = getattr(err, "status_code", None)
+    if status not in (401, 403, 404):
+        return ""
+    host, source = endpoint_host(), find_dotenv_file()
+    where = f", set in `{source.parent.name}/{source.name}`" if source else ""
+    fix = ("To use OpenAI, put a `.env` file in the app's folder containing `OPENAI_API_KEY=` and your key, and "
+           f"`OPENAI_BASE_URL={OPENAI_URL}`, then restart the app. The app reads the `.env` nearest to it.")
+    if status == 404 and host == "api.openai.com":
+        return f"OpenAI has no model called `{model}`. Set `OPENAI_MODEL` to an OpenAI model such as `gpt-4.1`."
+    if status == 404:
+        return (f"The app is sending its questions to **{host}**{where}, which doesn't offer `{model}`. "
+                f"That's usually another server's settings, such as the class LLM server's. {fix}")
+    return f"**{host}**{where}{',' if where else ''} didn't accept the API key. {fix}"
+
+
 def escape_dollars(text: str) -> str:
     """Streamlit renders $...$ as LaTeX, which garbles answers with two prices on a line."""
     return text.replace("$", r"\$")
@@ -182,8 +200,8 @@ with st.sidebar:
         f"- 📚 {assistant.kb_guides} Wikivoyage guides ({assistant.kb_chunks:,} sections)\n"
         f"- 🏨 {db['hotels']} places to stay in {len(db['cities'])} destinations, nights {nights}\n"
         "- 🌦️ Live weather from Open-Meteo")
-    st.caption(f"Model: {assistant.model}. Room availability and prices are demo data, not live rates. "
-               "Travel guides © Wikivoyage contributors, CC BY-SA 4.0.")
+    st.caption(f"Model: {assistant.model} at {endpoint_host()}. Room availability and prices are demo data, not "
+               "live rates. Travel guides © Wikivoyage contributors, CC BY-SA 4.0.")
 
 # The greeting stays at the top of every conversation, so earlier messages keep their place on the page
 with st.chat_message("assistant", avatar=AVATARS["assistant"]):
@@ -229,6 +247,8 @@ if question:
         except Exception as err:  # an API error shouldn't take the app down
             status.update(label="Something went wrong", state="error")
             answer = f"Sorry, I couldn't answer that ({type(err).__name__}: {err})."
+            if advice := endpoint_advice(err, assistant.model):
+                answer += f"\n\n{advice}"
             st.error(answer)
             st.session_state.history.append({"role": "assistant", "content": answer, "label": "Something went wrong",
                                              "steps": [], "sources": [], "photo": None})
