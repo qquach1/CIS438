@@ -2,10 +2,13 @@
 
 The OpenAI key is read from the first .env file found walking up from this folder (so the
 repository's .env works), or from Streamlit secrets when the app runs on Streamlit Community Cloud.
+On the class JupyterHub server, the home folder's .env points at the class LLM server, so the app
+needs its own .env (see README.md).
 """
 import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -16,6 +19,7 @@ COLLECTION_NAME = "colombia"
 
 DEFAULT_CHAT_MODEL = "gpt-4.1"  # gpt-4.1-mini is cheaper but drops matches when applying per-night price limits
 EMBEDDING_MODEL = "text-embedding-3-small"
+OPENAI_URL = "https://api.openai.com/v1"
 
 SETTING_KEYS = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL")
 
@@ -52,6 +56,20 @@ def _load_streamlit_secrets() -> None:
 
 def chat_model_name() -> str:
     return os.getenv("OPENAI_MODEL") or DEFAULT_CHAT_MODEL
+
+
+def openai_base_url() -> str:
+    """Where chat and embedding requests go: OPENAI_BASE_URL, else the older OPENAI_API_BASE, else OpenAI.
+
+    The app passes this to LangChain itself, because LangChain would otherwise let OPENAI_API_BASE win.
+    """
+    return os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE") or OPENAI_URL
+
+
+def endpoint_host() -> str:
+    """The model server's host name, e.g. api.openai.com."""
+    url = openai_base_url()
+    return urlparse(url).hostname or url
 
 
 COLOMBIA_TZ = timezone(timedelta(hours=-5), "COT")  # Colombia has no daylight saving time

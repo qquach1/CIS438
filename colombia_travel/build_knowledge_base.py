@@ -26,7 +26,7 @@ import requests
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from config import APP_DIR, CHROMA_DIR, COLLECTION_NAME, EMBEDDING_MODEL, load_settings
+from config import APP_DIR, CHROMA_DIR, COLLECTION_NAME, EMBEDDING_MODEL, load_settings, openai_base_url
 
 USER_AGENT = "ColombiaTravelAssistant/1.0 (educational project)"
 API_URL = "https://en.wikivoyage.org/w/api.php"
@@ -185,7 +185,7 @@ def open_vectorstore(create: bool = False, use_copy: bool = False):
     if not exists and not create:
         return None
     return Chroma(client=client, collection_name=COLLECTION_NAME,
-                  embedding_function=OpenAIEmbeddings(model=EMBEDDING_MODEL),
+                  embedding_function=OpenAIEmbeddings(model=EMBEDDING_MODEL, base_url=openai_base_url()),
                   create_collection_if_not_exists=create)
 
 

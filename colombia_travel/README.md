@@ -35,7 +35,26 @@ It needs Streamlit 1.57 or newer; the class JupyterHub server has 1.57, and the 
 The app reads `OPENAI_API_KEY` from the nearest `.env` file in this folder or any folder above it, so the
 repository's `.env` works. It uses `gpt-4.1`; set `OPENAI_MODEL` in `.env` to try another model.
 `gpt-4.1-mini` is cheaper, but in testing it dropped matching hotels when applying per-night price limits
-(it compared the limit with the total for the whole stay).
+(it compared the limit with the total for the whole stay). The sidebar shows the model and the server the
+app sends questions to.
+
+## Run it on the class JupyterHub server
+
+The `.env` in your home folder on the class server points at the class LLM server (the one serving `simonbb`
+for the notebooks), which doesn't have `gpt-4.1` or OpenAI's embeddings. Questions then fail with a 404
+(`NotFoundError ... {'detail': 'Not Found'}`). Give the app its own settings:
+
+1. Upload this folder to your home folder, for example as a zip, and unzip it.
+2. In the `colombia_travel` folder, create a file named `.env` with your own OpenAI key:
+   ```
+   OPENAI_API_KEY=sk-...
+   OPENAI_BASE_URL=https://api.openai.com/v1
+   ```
+   The app reads the `.env` nearest to it, so this one wins over the home folder's.
+3. In a terminal, from that folder: `streamlit run st_colombia.py`
+
+The class server is shared, and its administrators can read files in your home folder. Make the file readable
+only by you (`chmod 600 .env`), and consider a separate OpenAI key with a spending limit.
 
 ## Deploy on Streamlit Community Cloud
 

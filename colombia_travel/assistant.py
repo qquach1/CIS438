@@ -30,7 +30,7 @@ from langgraph_supervisor import create_supervisor
 from pydantic import BaseModel, Field
 
 from build_knowledge_base import DESTINATIONS, open_vectorstore
-from config import chat_model_name, today_in_colombia
+from config import chat_model_name, openai_base_url, today_in_colombia
 from tools import hotel_db_summary, make_search_tool, make_sql_tools, open_hotel_db, weather_forecast
 
 TRAVEL_AGENT = "travel_info_agent"
@@ -106,7 +106,8 @@ def today_line() -> str:
 
 def make_llm(model: str) -> ChatOpenAI:
     reasoning_model = model.startswith(("gpt-5", "o1", "o3", "o4"))  # these only accept the default temperature
-    return ChatOpenAI(model=model, temperature=None if reasoning_model else 0.2, timeout=90, max_retries=2)
+    return ChatOpenAI(model=model, base_url=openai_base_url(), temperature=None if reasoning_model else 0.2,
+                      timeout=90, max_retries=2)
 
 
 def dated_prompt(prompt: str):
