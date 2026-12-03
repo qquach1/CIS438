@@ -34,7 +34,8 @@ from langchain_community.agent_toolkits import SQLDatabaseToolkit
 #%% llm & chroma
 
 from langchain_openai import ChatOpenAI
-llm = ChatOpenAI( model='simonbb', temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+#llm = ChatOpenAI( model='simonbb', temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+llm = ChatOpenAI( model="gpt-6.2-sol", max_tokens=4096, temperature=1)
 
 import torch
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -45,7 +46,8 @@ embedding_model = HuggingFaceEmbeddings( model_name="BAAI/bge-large-en-v1.5", mo
 from langchain_chroma import Chroma
 import chromadb
 
-store_path = Path.home() / 'chroma'
+store_path = Path.cwd() / 'chroma'
+print (store_path)
 chroma_client = chromadb.PersistentClient( path=store_path )
 
 #%% travel info tool
@@ -164,7 +166,8 @@ travel_info_agent = create_agent(
 
 #%% accommodation_booking_agent
 
-db_path = Path("../_sql_db/hawaii_hotels.db").resolve()
+db_path = Path("_sql_db/hawaii_hotels.db").resolve()
+print (db_path)
 hotel_db = SQLDatabase.from_uri(f"sqlite:///{db_path.as_posix()}")
 hotel_db_toolkit = SQLDatabaseToolkit( db=hotel_db, llm=llm ).get_tools() # SQLDatabaseToolkit for Hotel Booking (SQLite)
 
