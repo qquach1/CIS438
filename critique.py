@@ -50,7 +50,13 @@ trace( project_name )
 
 from langchain_community.utilities import SerpAPIWrapper
 serp = SerpAPIWrapper() # pip install google-search-results
-search_tool = Tool.from_function( func=serp.run, name="Search", description="useful for when you need to answer questions about current events" )
+def safe_search(query: str) -> str:
+    try:
+        return serp.run(query)
+    except Exception as e:
+        return f"Search failed for '{query}': {e}. Try a different or broader query."
+
+search_tool = Tool.from_function( func=safe_search, name="Search", description="useful for when you need to answer questions about current events" )
 
 #%% Wikipedia
     
