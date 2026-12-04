@@ -14,7 +14,8 @@ from langsmith import Client
 from langsmith.utils import LangSmithError
 
 from langchain_openai import ChatOpenAI
-llm = ChatOpenAI( model='simonbb', max_tokens=8192, temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+#llm = ChatOpenAI( model='simonbb', max_tokens=8192, temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+llm = ChatOpenAI( model="gpt-6.2-sol", max_tokens=4096, temperature=1)
 
 #%% Initialize tracing on LangSmith. 
 

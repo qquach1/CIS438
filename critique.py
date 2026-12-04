@@ -21,6 +21,7 @@ from langsmith.utils import LangSmithError
 from pydantic import BaseModel, Field
 from typing import Annotated, Literal, Optional
 from langchain_core.runnables.config import RunnableConfig
+from langgraph.prebuilt import ToolNode
 import operator
 
 #%% Initialize tracing on LangSmith. 
@@ -87,7 +88,8 @@ class SystemState(MessagesState):
 
 #%% Step 1: Submission
    
-author_llm = ChatOpenAI( model='simonbb', temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+#author_llm = ChatOpenAI( model='simonbb', temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+author_llm = ChatOpenAI( model="gpt-6.2-sol", max_tokens=4096, temperature=1)
 
 author_prompt_template = "You are a hard-working student with access to multiple tools for an essay assignment."
 
@@ -101,7 +103,8 @@ def submission(state: SystemState):
 
 #%% Step 2: Review
 
-reviewer_llm = ChatOpenAI( model='simonbb', max_tokens=4096, temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+#reviewer_llm = ChatOpenAI( model='simonbb', max_tokens=4096, temperature=0.7, extra_body={"chat_template_kwargs": {"enable_thinking": False}},)
+reviewer_llm = ChatOpenAI( model="gpt-6.2-sol", max_tokens=4096, temperature=1)
 
 reviewer_prompt_template = ChatPromptTemplate.from_messages( [
     ('system', "You are an AI assistant reviewing an article written by a student on the topic of {topic}. If you think the final article is ready to be published, simply reply with a recommendation of 'accept' without comment. On the other hand, if you think there are reasoning flaws or the facts used in the article might be incorrect, incomplete, or out of date, reply with a recommendation of 'revise' and provide a critique on how to improve the article."),
