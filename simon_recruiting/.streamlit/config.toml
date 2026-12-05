@@ -1,0 +1,24 @@
+# Simon Career Hub theme: University of Rochester blue and dandelion yellow on a cool white page.
+# Streamlit reads this file from the app's own folder, locally and on Community Cloud.
+
+[theme]
+base = "light"
+primaryColor = "#1E40AF"
+backgroundColor = "#F5F7FB"
+secondaryBackgroundColor = "#E8EDF7"
+textColor = "#0F1B3D"
+linkColor = "#1D4ED8"
+borderColor = "#D6DEEE"
+codeBackgroundColor = "#EEF2FA"
+showWidgetBorder = true
+baseRadius = "0.7rem"
+buttonRadius = "0.6rem"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+
+[theme.sidebar]
+backgroundColor = "#0B1F4D"
+secondaryBackgroundColor = "#13306F"
+textColor = "#E8EEFF"
+borderColor = "#24418A"
+linkColor = "#FFD82B"

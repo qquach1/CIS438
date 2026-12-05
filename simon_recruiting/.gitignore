@@ -1,0 +1,6 @@
+# The tracker database: rebuilt from the inbox whenever it's missing
+.data/
+# Raw USCIS downloads used by build_h1b_data.py
+.uscis_cache/
+# Local Streamlit secrets (Streamlit Community Cloud keeps them in the app settings instead)
+.streamlit/secrets.toml

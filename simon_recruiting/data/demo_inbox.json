@@ -1,0 +1,163 @@
+[
+  {
+    "id": "demo-01-stripe-applied",
+    "days_ago": 27, "hours_ago": 3,
+    "sender": "Stripe Recruiting <no-reply@stripe-careers.example>",
+    "subject": "Thank you for applying to Stripe",
+    "body": "Hi Jordan,\n\nThanks for applying to the Strategy & Operations Associate role at Stripe. We've received your application and our recruiting team is reviewing it now.\n\nIf your experience looks like a match, a recruiter will reach out about next steps. In the meantime, you can learn more about life at Stripe on our blog.\n\nBest,\nStripe Recruiting"
+  },
+  {
+    "id": "demo-02-doordash-applied",
+    "days_ago": 26, "hours_ago": 5,
+    "sender": "DoorDash Careers <no-reply@doordash-careers.example>",
+    "subject": "Thanks for applying to DoorDash!",
+    "body": "Hi Jordan,\n\nThank you for your interest in DoorDash! This email confirms we've received your application for Associate, Strategy & Operations (New York, NY).\n\nOur team reviews every application carefully. If there's a fit, we'll be in touch to discuss next steps.\n\nThanks,\nThe DoorDash Recruiting Team"
+  },
+  {
+    "id": "demo-03-amazon-applied",
+    "days_ago": 25, "hours_ago": 1,
+    "sender": "Amazon Jobs <no-reply@amazon-jobs.example>",
+    "subject": "Thank you for applying to Amazon (Job ID: 2876543)",
+    "body": "Hello Jordan,\n\nThank you for applying to the Senior Product Manager, Amazon Fresh position (Job ID: 2876543) in Seattle, WA. We have received your application.\n\nYou can view the status of your application at any time by signing in to your Amazon.jobs account.\n\nThank you for your interest in Amazon.\n\nAmazon Recruiting"
+  },
+  {
+    "id": "demo-04-linkedin-wegmans",
+    "days_ago": 24, "hours_ago": 6,
+    "sender": "LinkedIn <jobs-noreply@linkedin-mail.example>",
+    "subject": "Jordan, your application was sent to Wegmans Food Markets",
+    "body": "Your application was sent to Wegmans Food Markets\n\nBrand Manager, Own Brands\nWegmans Food Markets · Rochester, NY (On-site)\n\nApplied on LinkedIn with Easy Apply. You can track your application under My Jobs.\n\nGood luck!\nThe LinkedIn Team"
+  },
+  {
+    "id": "demo-05-newsletter",
+    "days_ago": 23, "hours_ago": 2,
+    "sender": "Morning Briefing <newsletter@business-daily.example>",
+    "subject": "Markets wrap: retail earnings, Fed minutes and a big week for IPOs",
+    "body": "Good morning. Stocks rallied on Tuesday after strong retail earnings, while investors parsed the Fed minutes. Plus: three companies set to go public this week, and the best holiday deals on noise-cancelling headphones."
+  },
+  {
+    "id": "demo-06-indeed-constellation",
+    "days_ago": 22, "hours_ago": 4,
+    "sender": "Indeed Apply <indeedapply@indeed-mail.example>",
+    "subject": "Indeed Application: Associate Brand Manager",
+    "body": "Your application has been submitted.\n\nAssociate Brand Manager\nConstellation Brands - Victor, NY\n\nThe employer may contact you by email or phone. Good luck with your application!\n\nIndeed"
+  },
+  {
+    "id": "demo-07-robinhood-applied",
+    "days_ago": 20, "hours_ago": 2,
+    "sender": "Robinhood Talent <no-reply@robinhood-talent.example>",
+    "subject": "We've received your application",
+    "body": "Hi Jordan,\n\nThank you for applying for the Senior Manager, Investor Relations role at Robinhood in Menlo Park, CA. We're reviewing your background and will reach out if we'd like to move forward.\n\nBest,\nRobinhood Talent Acquisition"
+  },
+  {
+    "id": "demo-08-amazon-assessment",
+    "days_ago": 18, "hours_ago": 7,
+    "sender": "Amazon Recruiting <assessments@amazon-jobs.example>",
+    "subject": "Next step: complete your online assessment for Senior Product Manager, Amazon Fresh",
+    "body": "Hello Jordan,\n\nThank you for your interest in the Senior Product Manager, Amazon Fresh role (Job ID: 2876543). As the next step in our process, please complete the Work Style Assessment and Work Simulation. Together they take about 90 minutes.\n\nPlease complete the assessment within 5 days of receiving this email.\n\nAmazon Recruiting"
+  },
+  {
+    "id": "demo-09-duolingo-applied",
+    "days_ago": 17, "hours_ago": 3,
+    "sender": "Duolingo Careers <careers@duolingo-careers.example>",
+    "subject": "Thanks for applying to Duolingo 🦉",
+    "body": "Hi Jordan,\n\nThanks for applying to be our next Manager, Strategy and Business Operations in Pittsburgh! We've got your application and will review it soon.\n\nThe Duolingo Recruiting Team"
+  },
+  {
+    "id": "demo-10-linkedin-alert",
+    "days_ago": 16, "hours_ago": 5,
+    "sender": "LinkedIn Job Alerts <jobalerts-noreply@linkedin-mail.example>",
+    "subject": "12 new jobs for 'MBA product manager'",
+    "body": "Jobs you may be interested in:\n\nProduct Manager, Payments - Visa - San Francisco, CA\nSenior Product Manager - Intuit - Mountain View, CA\nProduct Manager, Growth - Etsy - Brooklyn, NY\n\nSee all 12 jobs. You're receiving this email because you created a job alert."
+  },
+  {
+    "id": "demo-11-doordash-interview",
+    "days_ago": 15, "hours_ago": 6,
+    "sender": "Priya at DoorDash <recruiting@doordash-careers.example>",
+    "subject": "DoorDash: let's schedule your first-round interview",
+    "body": "Hi Jordan,\n\nThanks again for applying to the Associate, Strategy & Operations role. The team enjoyed reading your application and would love to move you forward to a 45-minute first-round interview with a hiring manager (case-style questions plus a conversation about your experience).\n\nPlease pick a time that works for you using the scheduling link below. Interviews are available next Tuesday through Thursday.\n\nBest,\nPriya\nRecruiting, DoorDash"
+  },
+  {
+    "id": "demo-12-stripe-rejection",
+    "days_ago": 13, "hours_ago": 4,
+    "sender": "Stripe Recruiting <no-reply@stripe-careers.example>",
+    "subject": "Update on your application to Stripe",
+    "body": "Hi Jordan,\n\nThank you for your interest in the Strategy & Operations Associate role and for taking the time to apply. After careful consideration, we've decided to move forward with other candidates whose experience more closely matches our current needs.\n\nWe'll keep your information on file and encourage you to apply for future roles.\n\nBest regards,\nStripe Recruiting"
+  },
+  {
+    "id": "demo-13-veeva-outreach",
+    "days_ago": 12, "hours_ago": 2,
+    "sender": "Alex Morgan <alex.morgan@talent-partners.example>",
+    "subject": "Opportunity: Life Sciences Business Consultant at Veeva Systems",
+    "body": "Hi Jordan,\n\nI came across your profile and thought you might be a great fit for a Business Consultant role on Veeva Systems' life sciences consulting team (Boston or remote). Would you be open to a quick call this week to learn more?\n\nBest,\nAlex Morgan\nTalent Partners"
+  },
+  {
+    "id": "demo-14-pinterest-applied",
+    "days_ago": 10, "hours_ago": 5,
+    "sender": "Pinterest Careers <no-reply@pinterest-careers.example>",
+    "subject": "Application received: Product Marketing Manager, Shopping",
+    "body": "Hi Jordan,\n\nThanks for applying to Product Marketing Manager, Shopping at Pinterest (San Francisco, CA or Remote US). We've received your application and our team will review it shortly.\n\nThank you,\nPinterest Recruiting"
+  },
+  {
+    "id": "demo-15-simon-event",
+    "days_ago": 9, "hours_ago": 3,
+    "sender": "Simon Career Management <cmc-events@simon-school.example>",
+    "subject": "This Thursday: Tech & Product Management Trek info session",
+    "body": "Join us Thursday at 12:15 in Schlegel Hall for an info session on the spring Tech & Product Management Trek to the Bay Area. Lunch provided. RSVP by Wednesday."
+  },
+  {
+    "id": "demo-16-amazon-interview",
+    "days_ago": 7, "hours_ago": 4,
+    "sender": "Amazon Recruiting <recruiting@amazon-jobs.example>",
+    "subject": "Interview invitation: Senior Product Manager, Amazon Fresh",
+    "body": "Hello Jordan,\n\nCongratulations! Based on your assessment results, we'd like to invite you to a virtual interview loop for the Senior Product Manager, Amazon Fresh role (Job ID: 2876543). The loop includes four 55-minute interviews focused on our Leadership Principles and product sense.\n\nPlease reply with your availability for next week.\n\nAmazon Recruiting"
+  },
+  {
+    "id": "demo-17-wegmans-hirevue",
+    "days_ago": 6, "hours_ago": 2,
+    "sender": "Wegmans Talent Acquisition <talent@wegmans-careers.example>",
+    "subject": "Next steps for Brand Manager, Own Brands - HireVue video interview",
+    "body": "Hi Jordan,\n\nThank you for your interest in the Brand Manager, Own Brands role at Wegmans. The next step in our process is a recorded video interview on HireVue with five questions. Please complete it within five days.\n\nThank you,\nWegmans Talent Acquisition"
+  },
+  {
+    "id": "demo-18-constellation-rejection",
+    "days_ago": 4, "hours_ago": 6,
+    "sender": "Constellation Brands Careers <careers@cbrands-careers.example>",
+    "subject": "Your application for Associate Brand Manager",
+    "body": "Dear Jordan,\n\nThank you for applying for the Associate Brand Manager position at Constellation Brands. We received many strong applications, and the position has now been filled.\n\nWe wish you the best in your search.\n\nConstellation Brands Talent Acquisition"
+  },
+  {
+    "id": "demo-19-finish-application",
+    "days_ago": 2, "hours_ago": 3,
+    "sender": "Handshake <notifications@handshake-mail.example>",
+    "subject": "Reminder: finish your application to Anthropic",
+    "body": "You started an application for Business Operations, Strategic Programs at Anthropic but haven't submitted it yet. Finish your application before the posting closes."
+  },
+  {
+    "id": "live-01-doordash-final",
+    "live": true,
+    "sender": "Priya at DoorDash <recruiting@doordash-careers.example>",
+    "subject": "DoorDash final round: invitation to your superday",
+    "body": "Hi Jordan,\n\nGreat news! The team loved your first round and would like to invite you to our final-round superday for the Associate, Strategy & Operations role: three back-to-back interviews, including a take-home case you'll present. We're targeting the week after next in our New York office.\n\nPriya\nRecruiting, DoorDash"
+  },
+  {
+    "id": "live-02-duolingo-case",
+    "live": true,
+    "sender": "Duolingo Careers <careers@duolingo-careers.example>",
+    "subject": "Your Duolingo case study",
+    "body": "Hi Jordan,\n\nThanks for your interest in the Manager, Strategy and Business Operations role! The next step is a short written case study: you'll get a dataset and three questions on growth strategy. Please submit your answers within 72 hours of opening the link.\n\nThe Duolingo Recruiting Team"
+  },
+  {
+    "id": "live-03-pinterest-rejection",
+    "live": true,
+    "sender": "Pinterest Careers <no-reply@pinterest-careers.example>",
+    "subject": "Your Pinterest application",
+    "body": "Hi Jordan,\n\nThank you for your interest in the Product Marketing Manager, Shopping role. While we were impressed with your background, we won't be moving forward with your candidacy at this time.\n\nWe wish you the best,\nPinterest Recruiting"
+  },
+  {
+    "id": "live-04-doordash-offer",
+    "live": true,
+    "sender": "Priya at DoorDash <recruiting@doordash-careers.example>",
+    "subject": "Congratulations, Jordan! Your offer from DoorDash",
+    "body": "Hi Jordan,\n\nI'm thrilled to share that the team would like to extend you an offer for the Associate, Strategy & Operations role in New York! Your offer letter is attached, and I'd love to set up a call tomorrow to walk you through the details and answer any questions.\n\nCongratulations!\nPriya\nRecruiting, DoorDash"
+  }
+]
