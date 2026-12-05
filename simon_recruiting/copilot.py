@@ -31,6 +31,7 @@ from langgraph_supervisor import create_supervisor
 from pydantic import BaseModel, Field
 
 import h1b
+import sponsorship
 from config import ROCHESTER_TZ, chat_model_name, make_llm, today_local
 from insights import comment_status
 from jobs import state_of
@@ -45,8 +46,9 @@ MODES = ("supervisor", "router")
 JOBS_PROMPT = """You are the jobs specialist of a recruiting assistant for MBA students at Simon Business School (University of Rochester). You search a live feed of MBA-track US job postings pulled from employers' public job boards (Greenhouse, Lever, Ashby) and Amazon's job search, refreshed every few hours.
 
 - Use search_jobs for specific roles and job_market_summary for the big picture. Search again with broader terms if a search finds nothing (e.g. drop the location, or widen posted_within_days).
-- Each job carries the employer's FY2022 H-1B approvals from USCIS: 100+ is a frequent sponsor, 10-99 regular, 1-9 occasional, 0 none on record. Use h1b_sponsors_only=True when the user needs sponsorship.
-- Present jobs as a markdown table: Role (linked to its posting URL) | Company | Location | Posted | Pay | H-1B FY22, then one or two sentences on why they fit. Never invent jobs, links or pay.
+- Each job carries a sponsorship check. `sponsorship` comes from what the posting itself says about visas ("Says it sponsors", "Says no sponsorship", "OPT only", "U.S. persons only", "Clearance required"), and only when the posting says nothing, from the employer's FY2022 USCIS H-1B approvals ("Likely sponsor" 10+, "Possible sponsor" 1-9, "No H-1B record"). `posting_says` is the posting's own sentence: quote it when it rules sponsorship in or out. A posting's own words outrank the employer's record. `employer_note`, when present, says how many of the same employer's postings rule sponsorship out: mention it next to a "Likely" or "Possible" rating.
+- For international students use open_to_visa_holders=True; when they need sponsorship use likely_to_sponsor=True.
+- Present jobs as a markdown table: Role (linked to its posting URL) | Company | Location | Posted | Pay | Sponsorship, then one or two sentences on why they fit. Never invent jobs, links, pay or sponsorship.
 - The feed covers about 80 employers, not the whole market; say so if asked about a company that isn't in it."""
 
 VISA_PROMPT = """You are the international-student specialist of a recruiting assistant for MBA students. You cover H-1B sponsorship and US work authorization for F-1 students (CPT, OPT, STEM OPT, H-1B, cap-gap).
@@ -63,7 +65,7 @@ TRACKER_PROMPT = """You are the application-tracker specialist of a recruiting a
 - When asked, draft short, professional follow-up or thank-you emails (under 120 words) using the details on record. Never invent interviews or contacts that aren't in the data."""
 
 SUPERVISOR_PROMPT = """You are the Career Copilot for MBA students at Simon Business School, and the only one who talks to the user. You manage three agents:
-- jobs_agent: the live MBA jobs feed: open roles, companies hiring, pay, market trends, and each employer's H-1B sponsorship count.
+- jobs_agent: the live MBA jobs feed: open roles, companies hiring, pay, market trends, and a sponsorship check on each posting (what the posting says about visas, plus the employer's H-1B count).
 - visa_agent: H-1B sponsorship history from USCIS, CPT/OPT/STEM OPT/H-1B rules, Federal Register updates and visa news.
 - tracker_agent: the user's own job applications (synced from their inbox), their stages, follow-ups, and drafting follow-up emails.
 
@@ -107,23 +109,28 @@ FUNCTION_WORDS = {"product": "Product", "pm": "Product", "strategy": "Strategy &
 
 def job_record(row) -> dict:
     posted = row.posted.tz_convert(ROCHESTER_TZ) if pd.notna(row.posted) else None
+    approvals = int(row.h1b_approvals)
     return {"title": row.title, "company": row.company, "location": row.location,
             "posted": f"{posted:%b} {posted.day}" if posted is not None else "", "function": row.function,
             "level": row.level, "asks_for_mba": bool(row.mba_mentioned), "pay": row.salary or "not listed",
-            "h1b_approvals_fy2022": int(row.h1b_approvals), "url": row.url}
+            "sponsorship": sponsorship.label(row.visa, approvals), "posting_says": row.visa_quote or "",
+            **({"employer_note": row.visa_employer} if getattr(row, "visa_employer", "") else {}),
+            "h1b_approvals_fy2022": approvals, "url": row.url}
 
 
 def make_job_tools(get_jobs: Callable[[], pd.DataFrame]):
     @tool(parse_docstring=True)
-    def search_jobs(keywords: str = "", function: str = "", location: str = "", h1b_sponsors_only: bool = False,
-                    mba_mentioned_only: bool = False, posted_within_days: int = 14, limit: int = 10) -> dict:
+    def search_jobs(keywords: str = "", function: str = "", location: str = "", open_to_visa_holders: bool = False,
+                    likely_to_sponsor: bool = False, mba_mentioned_only: bool = False, posted_within_days: int = 14,
+                    limit: int = 10) -> dict:
         """Search the live MBA jobs feed, best MBA fit first.
 
         Args:
             keywords: Words that must all appear in the title, company or team, e.g. "pricing" or "Amazon".
             function: Product, Strategy & Ops, Consulting, Corp Dev & Finance, Marketing, Biz Dev & Partnerships, General Management, Operations or Analytics.
             location: City, state or "remote", e.g. "New York" or "CA".
-            h1b_sponsors_only: Only employers with 10+ H-1B approvals in FY2022.
+            open_to_visa_holders: Leave out postings that rule out visa sponsorship or require U.S. citizenship, a green card or a security clearance.
+            likely_to_sponsor: Only postings likely to sponsor an H-1B: the posting says it sponsors, or it doesn't say and the employer had 10+ H-1B approvals in FY2022.
             mba_mentioned_only: Only postings that ask for an MBA.
             posted_within_days: How recent, in days (0 = any time).
             limit: Most jobs to return (max 25).
@@ -141,8 +148,10 @@ def make_job_tools(get_jobs: Callable[[], pd.DataFrame]):
                 state = location.strip().upper() if len(location.strip()) == 2 else state_of(location)
                 frame = frame[frame["location"].str.contains(re.escape(location), case=False)
                               | (frame["location"].map(state_of) == state if state else False)]
-        if h1b_sponsors_only:
-            frame = frame[frame["h1b_approvals"] >= 10]
+        if open_to_visa_holders:
+            frame = frame[~frame["visa"].isin(sponsorship.RULED_OUT)]
+        if likely_to_sponsor:
+            frame = frame[frame["visa"].isin(sponsorship.LIKELY_TO_SPONSOR)]
         if mba_mentioned_only:
             frame = frame[frame["mba_mentioned"]]
         if keywords:
@@ -172,13 +181,37 @@ def salary_midpoints(salaries: pd.Series) -> pd.Series:
 
 
 def top_companies(recent: pd.DataFrame, limit: int = 8) -> dict:
-    """Open roles per company, with its H-1B record so an AI summary can't guess at sponsorship."""
+    """Open roles per company, with its H-1B record and what its postings say about sponsorship, so an AI summary
+    can't guess at sponsorship."""
     counts = recent["company"].value_counts().head(limit)
     if "h1b_approvals" not in recent:
         return {company: {"jobs": int(n)} for company, n in counts.items()}
     approvals = recent.groupby("company")["h1b_approvals"].first()
-    return {company: {"jobs": int(n), f"h1b_approvals_fy{h1b.LATEST_YEAR}": int(approvals[company])}
+
+    def postings(states: set) -> pd.Series:
+        return (recent[recent["visa"].isin(states)].groupby("company").size() if "visa" in recent
+                else pd.Series(dtype=int))
+
+    says_yes, rules_out = postings({sponsorship.SPONSORS}), postings(sponsorship.RULED_OUT)
+    return {company: {"jobs": int(n), f"h1b_approvals_fy{h1b.LATEST_YEAR}": int(approvals[company]),
+                      "postings_saying_they_sponsor": int(says_yes.get(company, 0)),
+                      "postings_ruling_out_sponsorship": int(rules_out.get(company, 0))}
             for company, n in counts.items()}
+
+
+def sponsorship_counts(recent: pd.DataFrame) -> dict:
+    """Postings by sponsorship status. Each total holds its parts, so a model reading this can't add them up twice."""
+    states = recent["visa"].value_counts()
+    count = lambda *keys: int(sum(states.get(key, 0) for key in keys))  # noqa: E731
+    return {"postings_likely_to_sponsor": {
+                "total": count(*sponsorship.LIKELY_TO_SPONSOR),
+                "say_they_sponsor": count(sponsorship.SPONSORS),
+                "dont_say_but_employer_had_10plus_h1bs": count(sponsorship.LIKELY)},
+            "postings_ruling_out_sponsorship": {
+                "total": count(*sponsorship.RULED_OUT),
+                "say_they_wont_sponsor": count(sponsorship.NO),
+                "require_us_citizenship_or_clearance": count(sponsorship.CITIZENS, sponsorship.CLEARANCE)},
+            "postings_open_to_opt_only": count(sponsorship.OPT_ONLY)}
 
 
 def market_stats(recent: pd.DataFrame, days: int, total_feed: int | None = None) -> dict:
@@ -186,8 +219,9 @@ def market_stats(recent: pd.DataFrame, days: int, total_feed: int | None = None)
     by_function = (recent.groupby("function")["salary"].apply(lambda s: salary_midpoints(s.fillna("")).median())
                    .dropna().round().astype(int))
     return {
-        "window_days": days, "jobs_posted": len(recent), "jobs_in_feed": total_feed,
-        "companies_hiring": int(recent["company"].nunique()),
+        "window_days": days, "jobs_posted_in_window": len(recent),
+        "companies_hiring_in_window": int(recent["company"].nunique()),
+        "all_open_roles_in_feed_any_date": total_feed,
         "by_function": recent["function"].value_counts().to_dict(),
         "top_companies": top_companies(recent),
         "ask_for_mba": int(recent["mba_mentioned"].sum()),
@@ -195,7 +229,7 @@ def market_stats(recent: pd.DataFrame, days: int, total_feed: int | None = None)
         "with_pay_listed": int(midpoints.notna().sum()),
         "median_pay_midpoint_thousands": None if midpoints.dropna().empty else int(midpoints.median()),
         "median_pay_midpoint_by_function_thousands": by_function.to_dict(),
-        "at_h1b_sponsors_10plus": int((recent["h1b_approvals"] >= 10).sum()) if "h1b_approvals" in recent else None,
+        **(sponsorship_counts(recent) if "visa" in recent else {}),
         "examples_asking_for_mba": [f"{r.title} at {r.company}" for r in
                                     recent[recent["mba_mentioned"]].sort_values("score", ascending=False)
                                     .head(5).itertuples()],

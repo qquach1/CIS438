@@ -10,10 +10,14 @@ from companies import EMPLOYERS
 from copilot import market_stats
 from feed import this_week
 from jobs import FUNCTIONS, US_STATES, state_of
-from ui import FUNCTION_COLORS, ago, chip, esc, hero, short_location, show_chart, sponsor_chip, supported
+from sponsorship import LIKELY_TO_SPONSOR, RULED_OUT, rank
+from ui import (FUNCTION_COLORS, ago, chip, esc, hero, short_location, show_chart, supported, visa_chip, visa_label,
+                visa_words)
 
 WINDOWS = {"7 days": 7, "14 days": 14, "30 days": 30}
 LEVELS = ["MBA Internship", "Associate", "Manager", "Senior", "Director+"]
+# Nested: "likely to sponsor" postings are all open to visa holders
+VISA_FILTERS = ["Any sponsorship status", "Open to visa holders", "Likely to sponsor"]
 
 
 @st.fragment(run_every="5s")
@@ -51,11 +55,15 @@ def job_card(job: pd.Series) -> str:
         chips.insert(0, chip("MBA internship", "violet"))
     if job["salary"]:
         chips.append(chip(job["salary"], "green"))
-    chips.append(sponsor_chip(int(job["h1b_approvals"])))
+    quote, note = job.get("visa_quote") or "", job.get("visa_employer") or ""
+    chips.append(visa_chip(job["visa"], job.get("visa_posting", ""), int(job["h1b_approvals"]), quote, note))
+    says = f'<div class="says" title="{esc(quote)}">“{esc(quote)}”</div>' if quote else ""
+    if note:  # the posting doesn't rule sponsorship in or out, but many of the employer's other postings do
+        says += '<div class="says">' + esc(f"{note}." if quote else f"This posting doesn't say; {note}.") + "</div>"
     return (f'<div class="sch-card job"><div class="co">{esc(job["company"])} · {esc(job["industry"])}</div>'
             f'<div class="ti" title="{esc(job["title"])}">{esc(job["title"])}</div>'
             f'<div class="meta" title="{esc(job["location"])}">📍 {esc(short_location(job["location"]))} · '
-            f'posted {ago(job["posted"])}</div><div>{"".join(chips)}</div></div>')
+            f'posted {ago(job["posted"])}</div><div>{"".join(chips)}</div>{says}</div>')
 
 
 def job_buttons(job: pd.Series):
@@ -114,11 +122,12 @@ def render():
 
     st.html(hero("Jobs of the Week", "Top MBA jobs this week",
                  "MBA-track roles in product, strategy, consulting, finance and marketing, pulled live from the job "
-                 "boards of ~80 employers and ranked by how well they fit an MBA, with each employer's H-1B record.",
+                 "boards of ~80 employers and ranked by how well they fit an MBA. Each one is checked for sponsorship: "
+                 "what the posting itself says about visas, and the employer's H-1B record.",
                  [("MBA roles posted this week", f"{len(week):,}"),
-                  ("employers hiring", f"{week['company'].nunique()}"),
                   ("ask for an MBA", f"{int(week['mba_mentioned'].sum())}"),
-                  ("at H-1B sponsors", f"{int((week['h1b_approvals'] >= 10).sum())}"),
+                  ("likely to sponsor", f"{int(week['visa'].isin(LIKELY_TO_SPONSOR).sum())}"),
+                  ("rule out sponsorship", f"{int(week['visa'].isin(RULED_OUT).sum())}"),
                   ("open roles in the feed", f"{len(jobs):,}")]))
     feed_status()
 
@@ -154,15 +163,15 @@ def listing(jobs: pd.DataFrame, feed):
                                  label_visibility="collapsed")
         window = top[2].segmented_control("Posted within", list(WINDOWS), default="7 days",
                                           label_visibility="collapsed") or "7 days"
-        sort = top[3].selectbox("Sort", ["Best MBA fit", "Newest", "Most H-1B sponsorship"], label_visibility="collapsed")
+        sort = top[3].selectbox("Sort", ["Best MBA fit", "Newest", "Best for visa holders"], label_visibility="collapsed")
         functions = st.pills("Function", sorted({name for name, _ in FUNCTIONS} | {"Other MBA role"},
                                                 key=lambda n: list(FUNCTION_COLORS).index(n)),
                              selection_mode="multi", label_visibility="collapsed")
-        toggles = st.columns(4)
-        sponsors_only = toggles[0].toggle("H-1B sponsors only", help="Employers with 10+ H-1B approvals in FY2022 (USCIS)")
-        mba_only = toggles[1].toggle("Asks for an MBA", help="The posting mentions an MBA")
-        pay_only = toggles[2].toggle("Pay listed")
-        levels = toggles[3].multiselect("Level", LEVELS, placeholder="Any level", label_visibility="collapsed")
+        more = st.columns([1.25, 1.05, 0.7, 1.3])
+        visa_filter = more[0].selectbox("Sponsorship", VISA_FILTERS, label_visibility="collapsed")
+        mba_only = more[1].toggle("Asks for an MBA", help="The posting mentions an MBA")
+        pay_only = more[2].toggle("Pay listed")
+        levels = more[3].multiselect("Level", LEVELS, placeholder="Any level", label_visibility="collapsed")
 
     view = this_week(jobs, WINDOWS[window])
     if query:
@@ -177,23 +186,27 @@ def listing(jobs: pd.DataFrame, feed):
         view = view[view["location"].map(state_of) == code]
     if functions:
         view = view[view["function"].isin(functions)]
-    if sponsors_only:
-        view = view[view["h1b_approvals"] >= 10]
+    if visa_filter == "Open to visa holders":  # hides postings that rule sponsorship out
+        view = view[~view["visa"].isin(RULED_OUT)]
+    elif visa_filter == "Likely to sponsor":  # says it sponsors, or doesn't say at an employer with 10+ H-1Bs
+        view = view[view["visa"].isin(LIKELY_TO_SPONSOR)]
     if mba_only:
         view = view[view["mba_mentioned"]]
     if pay_only:
         view = view[view["salary"] != ""]
     if levels:
         view = view[view["level"].isin(levels)]
-    order = {"Best MBA fit": (["score", "posted"], False), "Newest": (["posted", "score"], False),
-             "Most H-1B sponsorship": (["h1b_approvals", "score"], False)}[sort]
-    view = view.sort_values(order[0], ascending=order[1])
+    if sort == "Best for visa holders":  # says it sponsors, then likely ... ; postings that rule it out last
+        view = (view.assign(visa_rank=view["visa"].map(rank))
+                .sort_values(["visa_rank", "h1b_approvals", "score"], ascending=[True, False, False]))
+    else:
+        view = view.sort_values(["score", "posted"] if sort == "Best MBA fit" else ["posted", "score"], ascending=False)
 
     st.subheader(f"Top picks · {len(view):,} matching roles", anchor=False)
     if view.empty:
         st.info("No roles match these filters. Try a longer window or fewer filters.")
         return
-    picks = view.drop_duplicates("company").head(6) if sort == "Best MBA fit" else view.head(6)
+    picks = view.head(6) if sort == "Newest" else view.drop_duplicates("company").head(6)
     for row_start in range(0, len(picks), 3):
         row = [job for _, job in picks.iloc[row_start:row_start + 3].iterrows()]
         # One grid per row keeps the cards the same height, so the buttons below them line up
@@ -216,10 +229,12 @@ def listing(jobs: pd.DataFrame, feed):
 
     st.subheader("All matching roles", anchor=False)
     table = view.assign(posted_on=view["posted"].dt.tz_convert("America/New_York").dt.strftime("%b %d"),
-                        place=view["location"].map(short_location))
+                        place=view["location"].map(short_location),
+                        sponsorship=[visa_label(s, int(n)) for s, n in zip(view["visa"], view["h1b_approvals"])],
+                        said=[visa_words(q, n) for q, n in zip(view["visa_quote"], view["visa_employer"])])
     st.dataframe(  # the columns people scan first come first, so nothing important scrolls out of view
-        table[["title", "company", "url", "score", "salary", "h1b_approvals", "posted_on", "function", "level",
-               "place"]],
+        table[["title", "company", "url", "score", "sponsorship", "salary", "h1b_approvals", "posted_on", "function",
+               "level", "place", "said"]],
         hide_index=True, height=420, width="stretch",
         column_config={
             "title": st.column_config.TextColumn("Role", width="large"),
@@ -228,12 +243,17 @@ def listing(jobs: pd.DataFrame, feed):
             "score": st.column_config.ProgressColumn("MBA fit", min_value=0, max_value=10, format="%d/10",
                                                      width="small",
                                                      help="Asks for an MBA, core MBA function, post-MBA level, recency"),
+            "sponsorship": st.column_config.TextColumn(
+                "Sponsorship", width="medium",
+                help="What the posting says about visas; if it says nothing, the employer's FY2022 H-1B approvals "
+                     "(10+ likely, 1-9 possible)"),
             "salary": st.column_config.TextColumn("Pay", width="small"),
             "h1b_approvals": st.column_config.NumberColumn("H-1B FY22", help="H-1B approvals in FY2022 (USCIS)",
                                                            format="%d", width="small"),
             "posted_on": st.column_config.TextColumn("Posted", width="small"),
             "function": "Function", "level": "Level",
             "place": st.column_config.TextColumn("Location", width="medium"),
+            "said": st.column_config.TextColumn("What the posting says about visas", width="large"),
         })
     with st.expander("How the feed works", icon=":material/info:"):
         st.markdown(
@@ -247,7 +267,13 @@ def listing(jobs: pd.DataFrame, feed):
             "- **MBA fit score (0–10):** +3 if the posting asks for an MBA, +2 for an MBA internship, +2 for a core "
             "MBA function, +2 for manager or associate level (+1 senior, −1 director and above), +1 if posted in the "
             "last 3 days.\n"
-            "- **H-1B:** each employer's FY2022 approvals from USCIS (see the International Hub).\n"
+            "- **Sponsorship check:** rules find the sentences where a posting talks about visas, work authorization, "
+            "citizenship or security clearances (usually near the end, so this runs on the full posting), and an AI "
+            "model reads them: does it sponsor, rule sponsorship out, take OPT only, or require U.S. citizenship or "
+            "a clearance? The sentence it relied on is shown. A posting's own \"no\" overrides the employer's record; "
+            "a posting that doesn't say is rated by the employer's FY2022 H-1B approvals from USCIS (10+ likely, "
+            "1–9 possible; see the International Hub), and if other postings from the same employer rule "
+            "sponsorship out, the card says how many. If the AI is unavailable, the rules decide.\n"
             "- **Apply** opens the posting and saves it to your tracker; its confirmation email then moves it to "
             "Applied automatically.")
         if feed.status:

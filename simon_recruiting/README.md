@@ -11,10 +11,10 @@ one Streamlit app, with LangGraph agents doing the reading and routing.
 
 | Page | What it does | The AI part |
 |---|---|---|
-| **Jobs of the Week** | MBA-track roles from 77 employers' job boards, ranked by an MBA-fit score (asks for an MBA, MBA internship, core function, level, recency), with each employer's H-1B record, filters, charts and Apply / Save buttons. | A weekly brief written from the feed's numbers (`gpt-4.1-mini`). |
-| **International Hub** | What's changing for F-1 students (Federal Register rules with comment deadlines, Google News), an H-1B lookup for any employer, top sponsors by industry and state, national trends, MBA roles at proven sponsors, and CPT / OPT / STEM OPT / H-1B basics with official links. | A cited brief on recent rule changes (`gpt-4.1`). Code checks each rule's comment deadline and whether it names students, so the model can't call a closed comment period open or stretch a rule to cover OPT. |
+| **Jobs of the Week** | MBA-track roles from 77 employers' job boards, ranked by an MBA-fit score (asks for an MBA, MBA internship, core function, level, recency), with a sponsorship check on every posting, filters for visa holders, charts and Apply / Save buttons. | The **sponsorship check** reads what each posting says about visas (below), and a weekly brief is written from the feed's numbers (`gpt-4.1-mini`). |
+| **International Hub** | What's changing for F-1 students (Federal Register rules with comment deadlines, Google News), an H-1B lookup for any employer, top sponsors by industry and state, national trends, MBA roles likely to sponsor (and the postings that rule it out, in their own words), and CPT / OPT / STEM OPT / H-1B basics with official links. | A cited brief on recent rule changes (`gpt-4.1`). Code checks each rule's comment deadline and whether it names students, so the model can't call a closed comment period open or stretch a rule to cover OPT. |
 | **Application Tracker** | A Kanban board (Saved → Applied → Assessment → Interview → Offer / Rejected) that fills itself from email. Use the demo inbox ("Jordan", a made-up student) or connect a real inbox over IMAP. | A **LangGraph router** reads every email (below). |
-| **Career Copilot** | A chat over all of the above: *"Which product roles this week are at H-1B sponsors?"*, *"Does DoorDash sponsor, and where does my application stand?"*, *"Draft a follow-up for my oldest application."* | Three tool-using agents (jobs, visas, tracker), coordinated by a **LangGraph supervisor** or a **router**. You can switch between them in the app. |
+| **Career Copilot** | A chat over all of the above: *"Which product roles this week are likely to sponsor an H-1B?"*, *"Does DoorDash sponsor, and where does my application stand?"*, *"Draft a follow-up for my oldest application."* | Three tool-using agents (jobs, visas, tracker), coordinated by a **LangGraph supervisor** or a **router**. You can switch between them in the app. |
 
 ## How the AI works
 
@@ -38,6 +38,33 @@ flowchart LR
 - Plain code, not the LLM, writes to the database (`tracker.apply_decision`). It matches the email to an
   application by company and the closest role title (rapidfuzz), and never moves an application backwards.
 - Every decision is logged under **AI activity**. Use **Timeline** to fix a stage by hand.
+
+### Sponsorship check (Jobs of the Week, International Hub, Copilot)
+
+An employer's H-1B record and a posting's own words can disagree. Affirm had 119 H-1B approvals in FY2022, but
+its MBA postings say "visa sponsorship is not available for this position". Anthropic had 5, and its postings
+say "We do sponsor visas!". So the app reads each posting (`sponsorship.py`):
+
+1. **Find the sentences.** Rules pick out what a posting says about visas, work authorization, U.S. citizenship
+   or U.S.-person status, and security clearances. This runs on the full posting, before the feed keeps only the
+   first 1,500 characters, because these sentences are usually near the end. It skips equal-opportunity
+   boilerplate, E-Verify notices, sanctioned-country export rules and the other meanings of "sponsor" (events,
+   executive sponsors, clinical trials). SpaceX and Anduril list thousands of jobs without descriptions, so
+   their MBA-track postings are fetched one by one.
+2. **Read them.** The fast model returns a verdict with structured output: sponsors, OPT only, no sponsorship,
+   U.S. persons only, clearance required, unclear or not stated. It also returns the sentence it relied on,
+   which code checks against the posting. Wording that many postings share is read once. Without an API key,
+   the rules give the verdict.
+3. **Combine.** A posting's own "no" overrides the employer's record. A posting that says nothing is rated by
+   the employer's FY2022 H-1B approvals: 10+ likely, 1–9 possible. If at least a quarter of that employer's
+   postings in the feed rule sponsorship out, the card says so ("10 of the 20 Affirm postings in the feed rule
+   out sponsorship") but keeps the rating, because employers often mark only some roles, such as entry-level
+   consulting or government work.
+
+Job cards and tables show the sentence each verdict rests on. In the **Sponsorship** filter, **Open to visa
+holders** hides postings that rule sponsorship out, and **Likely to sponsor** keeps postings that say they sponsor,
+plus silent ones at employers with 10+ approvals. The Copilot's `search_jobs` tool has the same two filters, and
+the weekly brief counts both groups.
 
 ### Career Copilot
 
@@ -86,7 +113,7 @@ Optional settings, also read from `.env` or Streamlit secrets:
 | Setting | Default | What it changes |
 |---|---|---|
 | `OPENAI_MODEL` | `gpt-4.1` | The Copilot and the visa brief |
-| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | The email router and the jobs brief |
+| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | The email router, the jobs brief and the sponsorship check |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | An OpenAI-compatible endpoint |
 | `JSEARCH_API_KEY` | none | Adds LinkedIn and Indeed listings through JSearch |
 
@@ -146,6 +173,7 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 | `copilot.py` | The Copilot's agents, tools, supervisor and router |
 | `insights.py` | The two AI briefs |
 | `jobs.py`, `companies.py`, `feed.py` | Job-board fetchers, the MBA filter and fit score, the employer list, background refresh |
+| `sponsorship.py` | The sponsorship check: finds a posting's visa wording, reads it with the AI (or rules), combines it with H-1B data |
 | `h1b.py`, `build_h1b_data.py` | USCIS H-1B data: build, lookup and rankings |
 | `news.py` | Federal Register and Google News |
 | `inbox.py`, `tracker.py` | Demo inbox, IMAP and `.eml` parsing; the SQLite tracker |
@@ -154,7 +182,9 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 ## Limits
 
 - H-1B counts are approvals, not job offers, and past sponsorship doesn't guarantee a role will be sponsored.
-  Some roles, such as defense work that needs a clearance, are limited to US persons.
+  Most postings say nothing about visas, and for those the app has only the employer's record to go on.
+- The sponsorship check can misread a posting, so the sentence it relied on is always shown. Check it, and ask
+  the recruiter, before ruling a job in or out.
 - The job feed covers the 77 employers in `companies.py`, not every company that hires MBAs.
 - The JSearch path was tested without a live key. The IMAP path was tested against a local test server that
   behaves like Gmail, not a live account. The demo inbox is fictional.

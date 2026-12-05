@@ -11,6 +11,7 @@ from functools import lru_cache
 import pandas as pd
 
 import h1b
+import sponsorship
 from jobs import SNAPSHOT_FILE, fetch_all, load_snapshot, save_snapshot
 
 REFRESH_HOURS = 6
@@ -56,7 +57,7 @@ class JobFeed:
             self.refreshing = False
 
     def jobs(self) -> pd.DataFrame:
-        """The feed with each employer's H-1B record attached."""
+        """The feed with each employer's H-1B record and each posting's sponsorship status attached."""
         return with_sponsorship(self.frame)
 
 
@@ -82,6 +83,15 @@ def with_sponsorship(frame: pd.DataFrame) -> pd.DataFrame:
             initial.append(new)
     frame["h1b_approvals"], frame["h1b_initial"] = approvals, initial
     frame["sponsor"] = frame["h1b_approvals"].map(h1b.sponsor_tier)
+    # The posting's own words first; the employer's record only for postings that don't say
+    verdicts = frame["visa_posting"] if "visa_posting" in frame else [sponsorship.NOT_STATED] * len(frame)
+    frame["visa"] = [sponsorship.status(verdict, n) for verdict, n in zip(verdicts, approvals)]
+    # ...and for those, whether the same employer's other postings rule sponsorship out
+    ruled_out = frame["visa"].isin(sponsorship.RULED_OUT).groupby(frame["company"]).transform("sum")
+    postings = frame.groupby("company")["company"].transform("size")
+    frame["visa_employer"] = [sponsorship.employer_note(company, int(n), int(total))
+                              if state in sponsorship.FROM_RECORD else ""
+                              for company, n, total, state in zip(frame["company"], ruled_out, postings, frame["visa"])]
     return frame
 
 

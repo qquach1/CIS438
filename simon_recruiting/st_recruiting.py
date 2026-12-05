@@ -52,7 +52,7 @@ with st.sidebar:
         "- 📰 Google News on OPT, CPT, H-1B and F-1 visas")
     st.markdown(f"**AI models** (via {endpoint_host()})\n"
                 f"- {chat_model_name()}: Career Copilot, visa brief\n"
-                f"- {fast_model_name()}: email router, jobs brief")
+                f"- {fast_model_name()}: email router, jobs brief, sponsorship check")
     st.divider()
     st.caption("A CIS438 student project. Not affiliated with or endorsed by the University of Rochester or Simon "
                "Business School. The demo inbox is made up.")

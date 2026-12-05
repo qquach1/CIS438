@@ -7,7 +7,8 @@ Sources (see companies.py):
   from Google for Jobs. Set JSEARCH_API_KEY to turn it on.
 
 Every job is classified by function (Product, Strategy & Ops, ...) and level from its title, checked for
-an MBA mention in its description, and given an "MBA fit" score used to rank the jobs of the week.
+an MBA mention in its description, and given an "MBA fit" score used to rank the jobs of the week. What
+its description says about visa sponsorship is read too (sponsorship.py).
 
     python jobs.py              # fetch everything and print a summary
     python jobs.py --snapshot   # also save data/jobs_snapshot.json.gz, the fallback when sources are down
@@ -22,16 +23,21 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import requests
 
+import sponsorship
 from companies import EMPLOYERS, Employer
-from config import DATA_DIR, USER_AGENT, jsearch_key
+from config import DATA_DIR, USER_AGENT, jsearch_key, load_settings
 
 SNAPSHOT_FILE = DATA_DIR / "jobs_snapshot.json.gz"
 HEADERS = {"User-Agent": USER_AGENT}
 TIMEOUT = 25
-LIGHT_BOARDS = {"spacex", "andurilindustries"}  # thousands of postings: fetch titles only, not descriptions
+# Thousands of postings each: list titles only, then fetch the descriptions of the MBA-track ones one by one
+LIGHT_BOARDS = {"spacex", "andurilindustries"}
+DETAILS: dict[str, dict] = {}  # board token -> {posting id: description}, kept between refreshes
 
 COLUMNS = ["id", "title", "company", "industry", "location", "remote", "posted", "url", "source", "department",
-           "description", "salary", "function", "level", "mba_mentioned", "score", "why"]
+           "description", "salary", "function", "level", "mba_mentioned", "score", "why",
+           "visa_text", "visa_posting", "visa_quote"]  # what the posting says about visas (sponsorship.py)
+VISA_DEFAULTS = {"visa_text": "", "visa_posting": sponsorship.NOT_STATED, "visa_quote": ""}
 
 # ---------------------------------------------------------------- classifying titles
 
@@ -65,7 +71,7 @@ NOT_MBA_TRACK = re.compile(
     r"|implementation consultant|consulting architect|creative director|copywriter|teacher|coach|instructor"
     r"|data analyst|it (manager|support)|technical program|\btpm\b|\bsre\b|machine learning|software",
     re.I)
-MBA_TEXT = re.compile(r"\bM\.?B\.?A\b|master'?s (degree )?in business|business school|post-?MBA", re.I)
+MBA_TEXT = re.compile(r"\bM\.?B\.?A\b|master'?s (?:degree )?in business|business school|post-?MBA", re.I)
 SALARY = re.compile(r"\$\s?(\d{2,3}(?:,\d{3})+|\d{2,3}(?:\.\d+)?\s?[kK])(?:\.\d\d)?\s*(?:USD)?\s*(?:-|–|—|to)\s*"
                     r"\$?\s?(\d{2,3}(?:,\d{3})+|\d{2,3}(?:\.\d+)?\s?[kK])")
 
@@ -195,16 +201,39 @@ def fetch_greenhouse(employer: Employer) -> list[dict]:
     resp = requests.get(f"https://boards-api.greenhouse.io/v1/boards/{employer.token}/jobs",
                         params=None if light else {"content": "true"}, headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
+    items = [item for item in resp.json().get("jobs", [])
+             if wanted(item.get("title", ""), (item.get("location") or {}).get("name", ""))]
+    details = greenhouse_details(employer.token, [item["id"] for item in items]) if light else {}
     jobs = []
-    for item in resp.json().get("jobs", []):
-        location = (item.get("location") or {}).get("name", "")
-        if not wanted(item.get("title", ""), location):
-            continue
+    for item in items:
         departments = ", ".join(d.get("name", "") for d in item.get("departments") or [])
-        jobs.append(job(employer, "Greenhouse", item["id"], item.get("title", ""), location,
+        description = details.get(item["id"], "") if light else plain_text(item.get("content", ""))
+        jobs.append(job(employer, "Greenhouse", item["id"], item.get("title", ""),
+                        (item.get("location") or {}).get("name", ""),
                         item.get("first_published") or item.get("updated_at"), item.get("absolute_url", ""),
-                        departments, plain_text(item.get("content", ""))))
+                        departments, description))
     return jobs
+
+
+def greenhouse_details(token: str, ids: list) -> dict:
+    """Descriptions of postings on a board listed without them: one request each, remembered between refreshes."""
+    known = DETAILS.setdefault(token, {})
+
+    def fetch(ident):
+        if ident not in known:
+            try:
+                resp = requests.get(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{ident}",
+                                    headers=HEADERS, timeout=TIMEOUT)
+                resp.raise_for_status()
+                known[ident] = plain_text(resp.json().get("content", ""))
+            except (requests.RequestException, ValueError):  # keep the job without a description; retry next time
+                return ident, ""
+        return ident, known[ident]
+
+    with futures.ThreadPoolExecutor(max_workers=8) as pool:
+        descriptions = dict(pool.map(fetch, ids))
+    DETAILS[token] = {ident: text for ident, text in known.items() if ident in descriptions}  # drop closed postings
+    return descriptions
 
 
 def fetch_lever(employer: Employer) -> list[dict]:
@@ -318,13 +347,13 @@ def fetch_all(include_jsearch: bool = True) -> tuple[pd.DataFrame, dict]:
                 status[name] = f"{len(found)} postings"
             except Exception as err:  # one board being down shouldn't empty the feed
                 status[name] = f"failed ({type(err).__name__})"
-    return prepare(rows), status
+    return sponsorship.check(prepare(rows)), status  # the AI reads the visa wording the rules found
 
 
 # ---------------------------------------------------------------- MBA filter and score
 
 def prepare(rows: list[dict]) -> pd.DataFrame:
-    """Keep US MBA-track jobs, classify them and score their MBA fit."""
+    """Keep US MBA-track jobs, classify them, score their MBA fit and find what they say about visas."""
     frame = pd.DataFrame(rows, columns=COLUMNS[:12])
     if frame.empty:
         return pd.DataFrame(columns=COLUMNS)
@@ -338,10 +367,14 @@ def prepare(rows: list[dict]) -> pd.DataFrame:
     frame["function"] = frame["title"].map(job_function)
     frame = frame[frame["function"].notna()].copy()
     frame["level"] = [job_level(t, m) for t, m in zip(frame["title"], frame["mba_mentioned"])]
-    frame = frame[frame["level"] != "Internship"]  # undergraduate internships
+    frame = frame[frame["level"] != "Internship"].copy()  # undergraduate internships
     frame["posted"] = pd.to_datetime(frame["posted"], utc=True)
     scores, reasons = zip(*(fit_score(row) for row in frame.itertuples())) if len(frame) else ((), ())
     frame["score"], frame["why"] = list(scores), list(reasons)
+    # Read the visa wording before the cut below: it's usually near the end of a posting
+    frame["visa_text"] = frame["description"].fillna("").map(sponsorship.extract)
+    verdicts = [sponsorship.rules_verdict(text) for text in frame["visa_text"]]
+    frame["visa_posting"], frame["visa_quote"] = [v for v, _ in verdicts], [q for _, q in verdicts]
     frame["description"] = frame["description"].fillna("").str.slice(0, 1500)
     return frame.sort_values(["posted", "score"], ascending=False, na_position="last").reset_index(drop=True)[COLUMNS]
 
@@ -376,6 +409,8 @@ def load_snapshot() -> pd.DataFrame:
         return pd.DataFrame(columns=COLUMNS)
     frame = pd.read_json(SNAPSHOT_FILE, orient="records", compression="gzip")
     frame["posted"] = pd.to_datetime(frame["posted"], utc=True, unit="ms" if frame["posted"].dtype != object else None)
+    for column, default in VISA_DEFAULTS.items():  # a snapshot saved before the sponsorship check
+        frame[column] = frame[column].fillna(default) if column in frame else default
     return frame
 
 
@@ -388,6 +423,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--snapshot", action="store_true", help="save data/jobs_snapshot.json.gz")
     args = parser.parse_args()
+    load_settings()  # the OpenAI key, for the sponsorship check
     started = datetime.now()
     jobs, report = fetch_all()
     print(json.dumps(report, indent=1, sort_keys=True))
@@ -396,6 +432,7 @@ if __name__ == "__main__":
     print(jobs["function"].value_counts().to_string())
     print(jobs["level"].value_counts().to_string())
     print(f"MBA mentioned: {jobs['mba_mentioned'].sum()}, salary listed: {(jobs['salary'] != '').sum()}")
+    print(f"Sponsorship wording: {jobs['visa_posting'].value_counts().to_dict()}; AI check: {sponsorship.last_run}")
     print(week.sort_values("score", ascending=False).head(25)[["company", "title", "location", "level", "score"]]
           .to_string())
     if args.snapshot:

@@ -10,7 +10,8 @@ import h1b
 from app_data import ai_visa_brief, federal_register, job_feed, visa_news
 from feed import this_week
 from news import TOPICS
-from ui import ago, chip, esc, hero, short_location, show_chart
+from sponsorship import LIKELY_TO_SPONSOR, RULED_OUT, rank
+from ui import ago, chip, esc, hero, short_location, show_chart, visa_label, visa_words
 
 TIER_RANGES = {"Frequent sponsor": "100+", "Regular sponsor": "10-99", "Occasional sponsor": "1-9"}
 YEAR_AXIS = alt.Axis(labelAngle=0)
@@ -212,13 +213,36 @@ def national_charts():
                .properties(height=250))
 
 
+def with_visa_columns(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame.assign(posted_on=frame["posted"].dt.tz_convert("America/New_York").dt.strftime("%b %d"),
+                        place=frame["location"].map(short_location),
+                        sponsorship=[visa_label(s, int(n)) for s, n in zip(frame["visa"], frame["h1b_approvals"])],
+                        said=[visa_words(q, n) for q, n in zip(frame["visa_quote"], frame["visa_employer"])])
+
+
+VISA_COLUMNS = {
+    "title": st.column_config.TextColumn("Role", width="large"),
+    "company": st.column_config.TextColumn("Company", width="small"),
+    "url": st.column_config.LinkColumn("Posting", display_text="Open ↗", width="small"),
+    "sponsorship": st.column_config.TextColumn("Sponsorship", width="medium"),
+    "posted_on": st.column_config.TextColumn("Posted", width="small"),
+    "salary": st.column_config.TextColumn("Pay", width="small"),
+    "place": st.column_config.TextColumn("Location", width="medium"),
+    "said": st.column_config.TextColumn("What the posting says about visas", width="large")}
+
+
 def sponsor_friendly_jobs():
     jobs = this_week(job_feed().jobs(), 14)
-    friendly = jobs[jobs["h1b_approvals"] >= 10].sort_values(["h1b_initial", "score"], ascending=False)
-    st.subheader(f"{len(friendly):,} MBA roles from the last 14 days at proven H-1B sponsors", anchor=False)
-    st.caption("Employers with 10 or more H-1B approvals in FY2022. Past sponsorship doesn't guarantee a role will "
-               "be sponsored, and some roles (e.g. defense work needing a security clearance) are limited to US "
-               "persons. Ask the recruiter early.")
+    friendly = (jobs[jobs["visa"].isin(LIKELY_TO_SPONSOR)].assign(visa_rank=lambda f: f["visa"].map(rank))
+                .sort_values(["visa_rank", "h1b_initial", "score"], ascending=[True, False, False]))
+    ruled_out = jobs[jobs["visa"].isin(RULED_OUT)]
+    at_sponsors = int((ruled_out["h1b_approvals"] >= 10).sum())
+    st.subheader(f"{len(friendly):,} MBA roles from the last 14 days likely to sponsor", anchor=False)
+    st.caption("Postings that say they sponsor visas, plus postings that don't say either way at employers with 10 or "
+               f"more H-1B approvals in FY2022. Left out: {len(ruled_out):,} postings that rule out sponsorship or "
+               f"require U.S. citizenship or a security clearance. {at_sponsors:,} of those are at employers with 10+ "
+               "H-1B approvals, so the employer's H-1B record alone would have listed them. Past sponsorship doesn't "
+               "guarantee a role will be sponsored, so ask the recruiter early.")
     by_company = (friendly.groupby("company").agg(roles=("id", "count"), new_h1bs=("h1b_initial", "first"))
                   .sort_values("new_h1bs", ascending=False).reset_index())
     left, right = st.columns([1, 1.9], gap="medium")
@@ -232,16 +256,16 @@ def sponsor_friendly_jobs():
                              help="Initial H-1B approvals (new hires) in FY2022",
                              max_value=int(by_company["new_h1bs"].max() or 1))})
     with right:
-        table = friendly.assign(posted_on=friendly["posted"].dt.tz_convert("America/New_York").dt.strftime("%b %d"),
-                                place=friendly["location"].map(short_location))
-        st.dataframe(table[["title", "company", "url", "posted_on", "salary", "place"]], hide_index=True,
-                     width="stretch", height=460, column_config={
-                         "title": st.column_config.TextColumn("Role", width="large"),
-                         "company": st.column_config.TextColumn("Company", width="small"),
-                         "url": st.column_config.LinkColumn("Posting", display_text="Open ↗", width="small"),
-                         "posted_on": st.column_config.TextColumn("Posted", width="small"),
-                         "salary": st.column_config.TextColumn("Pay", width="small"),
-                         "place": st.column_config.TextColumn("Location", width="medium")})
+        st.dataframe(with_visa_columns(friendly)[["title", "company", "url", "sponsorship", "posted_on", "salary",
+                                                  "place", "said"]],
+                     hide_index=True, width="stretch", height=460, column_config=VISA_COLUMNS)
+    with st.expander(f"Postings that rule out sponsorship ({len(ruled_out):,})", icon=":material/block:"):
+        st.caption("Each one in the posting's own words. Some say they won't sponsor this role; others need U.S. "
+                   "citizenship, a green card or U.S.-person status (often for export control), or a security "
+                   "clearance, which only U.S. citizens can hold.")
+        st.dataframe(with_visa_columns(ruled_out.sort_values(["company", "posted"], ascending=[True, False]))[
+                         ["company", "title", "sponsorship", "said", "url"]],
+                     hide_index=True, width="stretch", height=380, column_config=VISA_COLUMNS)
 
 
 def basics():
@@ -264,10 +288,10 @@ def render():
     open_comments = sum(1 for r in rules if r.get("comments_close") and date.fromisoformat(r["comments_close"]) >= date.today())
     st.html(hero("International Hub", "Sponsorship, OPT and CPT, in one place",
                  "What's changing for F-1 students, which employers sponsor H-1B visas (from USCIS's own records), "
-                 "and MBA roles open now at proven sponsors.",
+                 "and open MBA roles likely to sponsor, checked against what each posting says.",
                  [("official updates this year", f"{len(rules)}"),
                   ("open for public comment", f"{open_comments}"),
-                  ("roles at H-1B sponsors (14 days)", f"{int((recent['h1b_approvals'] >= 10).sum()):,}"),
+                  ("roles likely to sponsor (14 days)", f"{int(recent['visa'].isin(LIKELY_TO_SPONSOR).sum()):,}"),
                   ("employers in USCIS data", f"{h1b.load()['key'].nunique():,}")]))
     st.caption("General information, not legal advice. For decisions about your own status, talk to the "
                "[International Services Office](https://iso.rochester.edu/) or an immigration attorney.")
