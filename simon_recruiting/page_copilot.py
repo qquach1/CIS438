@@ -19,7 +19,7 @@ TOOL_PROGRESS = {"search_jobs": "Searching the jobs feed…", "job_market_summar
                  "application_timeline": "Reading the application's history…",
                  "follow_up_candidates": "Finding applications that went quiet…"}
 EXAMPLES = [
-    "Which product manager roles posted this week are at companies that sponsor H-1Bs?",
+    "Which product manager roles posted this week are likely to sponsor an H-1B?",
     "What changed for OPT and CPT this fall, and what should I do about it?",
     "Does DoorDash sponsor H-1B visas, and have I applied there? Where does it stand?",
     "Which of my applications need a follow-up? Draft one for the oldest.",
@@ -115,7 +115,8 @@ def render():
             "- **Router** (a `StateGraph` with a structured-output router node): one agent per question; faster and "
             "cheaper, but can't combine agents.\n"
             "- Each agent is a LangChain `create_agent` with its own prompt and tools over the live data: the jobs "
-            "feed, USCIS H-1B records, the Federal Register and news, and your inbox-synced tracker.\n"
+            "feed with each posting's sponsorship check, USCIS H-1B records, the Federal Register and news, and your "
+            "inbox-synced tracker.\n"
             "- A checkpointer keeps the conversation, so follow-ups like *\"do they sponsor?\"* work.")
 
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):

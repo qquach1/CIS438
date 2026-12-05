@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from sponsorship import STATUSES, explain, label as visa_label
+
 NAVY, BLUE, YELLOW, INK = "#0B1F4D", "#1E40AF", "#FFD82B", "#0F1B3D"
 STAGE_COLORS = {"Saved": "#64748B", "Applied": "#2563EB", "Assessment": "#7C3AED", "Interview": "#D97706",
                 "Offer": "#059669", "Rejected": "#DC2626"}
@@ -51,6 +53,8 @@ CSS = """
 .sch-chip.violet { background: #F1EBFF; color: #5B21B6; border-color: #DCCEFF; }
 .sch-chip.red { background: #FDECEC; color: #991B1B; border-color: #F6C7C7; }
 .sch-chip.gray { background: #F1F4F9; color: #475569; border-color: #DDE3EE; }
+.sch-card .says { font-size: .74rem; color: #475569; font-style: italic; margin-top: .4rem; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 .sch-brief { background: linear-gradient(180deg, #FFFDF2, #FFFFFF); border: 1px solid #F1DE8A;
   border-left: 5px solid #FFD82B; border-radius: .9rem; padding: .8rem 1rem .4rem; }
@@ -90,8 +94,9 @@ def hero(kicker: str, title: str, subtitle: str, stats: list[tuple[str, str]] = 
             + (f'<div class="sch-stats">{pills}</div>' if pills else "") + "</div>")
 
 
-def chip(text: str, tone: str = "") -> str:
-    return f'<span class="sch-chip {tone}">{esc(text)}</span>'
+def chip(text: str, tone: str = "", tip: str = "") -> str:
+    hover = f' title="{esc(tip)}"' if tip else ""
+    return f'<span class="sch-chip {tone}"{hover}>{esc(text)}</span>'
 
 
 def ago(when) -> str:
@@ -110,14 +115,15 @@ def ago(when) -> str:
     return f"{hours}h ago" if hours >= 1 else "just now"
 
 
-def sponsor_chip(approvals: int) -> str:
-    if approvals >= 100:
-        return chip(f"H-1B: {approvals:,} in FY22", "green")
-    if approvals >= 10:
-        return chip(f"H-1B: {approvals} in FY22", "green")
-    if approvals >= 1:
-        return chip(f"H-1B: {approvals} in FY22", "gray")
-    return chip("No H-1B filings found", "gray")
+def visa_chip(state: str, verdict: str, approvals: int, quote: str = "", note: str = "") -> str:
+    """A posting's sponsorship status; hovering shows why, in the posting's own words when it has some."""
+    tip = explain(state, verdict, approvals, note) + (f" The posting says: “{quote}”" if quote else "")
+    return chip(visa_label(state, approvals), STATUSES.get(state, ("", "gray"))[1], tip)
+
+
+def visa_words(quote: str, note: str) -> str:
+    """For tables: the posting's sentence about visas or, if it has none, what the employer's other postings say."""
+    return quote or (f"(Doesn't say; {note}.)" if note else "")
 
 
 def short_location(location: str) -> str:
