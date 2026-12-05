@@ -110,6 +110,7 @@ def demo_messages() -> list[dict]:
 def sync(messages: list[dict]) -> list[tuple[dict, dict, str]]:
     """Triage the emails the tracker hasn't seen, then apply them oldest first. Returns (email, decision, action)."""
     store, ws = tracker(), workspace()
+    st.session_state.last_sync = time.time()  # "last checked", shown under a connected inbox
     seen = store.seen_email_ids(ws)
     new = [m for m in messages if m["id"] not in seen]
     if not new:
@@ -121,5 +122,4 @@ def sync(messages: list[dict]) -> list[tuple[dict, dict, str]]:
             results.append((message, decision, f"Couldn't read this email ({decision['reason'][:120]})"))
             continue  # not logged, so the next sync tries again
         results.append((message, decision, store.apply_decision(ws, message, decision)))
-    st.session_state.last_sync = time.time()
     return results

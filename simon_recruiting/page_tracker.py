@@ -12,7 +12,7 @@ import nav
 from app_data import demo_messages, sync, tracker, workspace
 from config import ROCHESTER_TZ
 from email_agent import graph_dot
-from inbox import demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email
+from inbox import LoginRefused, demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email, server_text
 from tracker import STAGES
 from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, hero, supported
 
@@ -29,6 +29,11 @@ def use_demo():
     st.session_state.workspace = st.session_state.demo_workspace
     st.session_state.inbox_mode = "demo"
     st.session_state.pop("imap", None)
+
+
+def disconnect():
+    use_demo()
+    st.session_state.inbox_choice = "Demo inbox"  # a callback runs before the widgets, so it can set one
 
 
 def reset_demo():
@@ -68,9 +73,15 @@ def run_sync(messages: list[dict], label: str) -> None:
                  f"{len(changes) - added} status updates", icon="🧭")
 
 
-def imap_messages() -> list[dict]:
-    creds = st.session_state.imap
-    return fetch_imap(creds["address"], creds["password"], creds["host"], days=creds["days"])
+def imap_workspace(address: str) -> str:
+    return "imap-" + hashlib.sha256(address.lower().encode()).hexdigest()[:16]
+
+
+def imap_messages(creds: dict) -> list[dict]:
+    """The connected inbox's job emails that the tracker hasn't read. Ones it has read aren't downloaded again."""
+    skip = creds.setdefault("skip", set())
+    skip |= tracker().seen_email_ids(imap_workspace(creds["address"]))
+    return fetch_imap(creds["address"], creds["password"], creds["host"], days=creds["days"], skip=skip)
 
 
 @st.fragment(run_every=AUTO_SYNC_SECONDS)
@@ -81,7 +92,7 @@ def auto_sync():
     last = st.session_state.get("last_sync", 0)
     if time.time() - last >= AUTO_SYNC_SECONDS - 5:
         try:
-            results = sync(imap_messages())
+            results = sync(imap_messages(st.session_state.imap))
         except (imaplib.IMAP4.error, OSError) as err:
             st.caption(f":material/sync_problem: Auto-sync failed ({type(err).__name__}). It will try again.")
             return
@@ -98,8 +109,10 @@ def inbox_panel():
         left, right = st.columns([1.1, 2], gap="large")
         with left:
             st.markdown("**Inbox**")
+            # Set through session state, not default=, so Disconnect can switch it back to the demo
+            st.session_state.setdefault("inbox_choice", "Demo inbox" if mode == "demo" else "My inbox")
             choice = st.segmented_control("Inbox", ["Demo inbox", "My inbox"], label_visibility="collapsed",
-                                          default="Demo inbox" if mode == "demo" else "My inbox", key="inbox_choice")
+                                          key="inbox_choice")
             if choice == "Demo inbox" and mode != "demo":
                 use_demo()
                 st.rerun()
@@ -113,12 +126,13 @@ def inbox_panel():
                 cols = st.columns(2)
                 if cols[0].button("Sync now", icon=":material/sync:", width="stretch"):
                     try:
-                        run_sync(imap_messages(), "Checking your inbox…")
+                        with st.spinner("Checking your inbox…"):
+                            messages = imap_messages(creds)
                     except (imaplib.IMAP4.error, OSError) as err:
-                        st.error(f"Couldn't reach the mailbox ({type(err).__name__}: {err}).")
-                if cols[1].button("Disconnect", icon=":material/link_off:", width="stretch"):
-                    use_demo()
-                    st.rerun()
+                        st.error(f"Couldn't check the mailbox ({type(err).__name__}: {server_text(err)}).")
+                    else:
+                        run_sync(messages, "Reading new emails with the AI email router…")
+                cols[1].button("Disconnect", icon=":material/link_off:", width="stretch", on_click=disconnect)
                 auto_sync()
             else:
                 left_count = sum(1 for m in demo_inbox() if m["live"] and m["id"] not in st.session_state.live_delivered)
@@ -131,39 +145,49 @@ def inbox_panel():
 
 
 def connect_form():
-    st.markdown("Connect a mailbox over IMAP to track your real applications. Gmail, Outlook, Yahoo and iCloud "
-                "need an **app password** (turn on 2-Step Verification, then create one in your account's security "
-                "settings), not your normal password. The password stays in this browser session only: it's never "
-                "saved, and mail is only read, never changed.")
-    with st.form("imap"):
+    st.markdown("Connect a mailbox over IMAP to track your real applications. Gmail, Yahoo and iCloud need an "
+                "**app password**, not your normal password: turn on 2-Step Verification, then create one in your "
+                "account's security settings. Microsoft accounts (Outlook.com, Hotmail, and school email like "
+                "Simon's) no longer accept passwords from other apps, so forward your job emails to a Gmail account "
+                "or paste them under **Add an email**. The password is kept for this session only, never saved, "
+                "and your mail is only read, never changed.")
+    with st.form("imap_connect"):  # not "imap": a form's key is a session-state key too, and "imap" holds the login
         cols = st.columns([1.4, 1.2, 0.8])
         address = cols[0].text_input("Email address", placeholder="you@gmail.com")
         password = cols[1].text_input("App password", type="password")
         days = cols[2].selectbox("Look back", [30, 60, 90], index=1, format_func=lambda d: f"{d} days")
-        host = st.text_input("IMAP server (optional)", placeholder="filled in for Gmail, Outlook, Yahoo and iCloud")
+        host = st.text_input("IMAP server (optional)", placeholder="filled in for Gmail, Yahoo and iCloud")
         submitted = st.form_submit_button("Connect and sync", icon=":material/link:", type="primary")
-    if submitted:
-        if not address or not password:
-            st.warning("Enter your email address and an app password.")
-            return
-        creds = {"address": address.strip(), "password": password, "host": host.strip() or imap_host_for(address),
-                 "days": days}
-        st.session_state.imap = creds
-        try:
-            messages = imap_messages()
-        except imaplib.IMAP4.error as err:
-            st.session_state.pop("imap", None)
-            st.error(f"The mail server refused the login ({err}). Check the address, and use an app password rather "
-                     "than your account password.")
-            return
-        except OSError as err:
-            st.session_state.pop("imap", None)
-            st.error(f"Couldn't reach {creds['host']} ({type(err).__name__}). Check the IMAP server name.")
-            return
-        st.session_state.workspace = "imap-" + hashlib.sha256(creds["address"].lower().encode()).hexdigest()[:16]
-        st.session_state.inbox_mode = "imap"
-        run_sync(messages, f"Reading {len(messages)} job-related emails with the AI email router…")
-        st.rerun()
+    if not submitted:
+        return
+    address = address.strip()
+    if not address or not password.strip():
+        st.warning("Enter your email address and an app password.")
+        return
+    host = host.strip() or imap_host_for(address)
+    creds = {"address": address, "password": password, "host": host, "days": days}
+    try:
+        with st.spinner(f"Signing in to {host} and finding your job emails…"):
+            messages = imap_messages(creds)
+    except LoginRefused as err:
+        advice = ("Microsoft accounts no longer accept passwords from other apps: forward your job emails to a Gmail "
+                  "account, or paste them under **Add an email**." if "office365" in host or "outlook" in host else
+                  "Check the address, and use an app password rather than your account password.")
+        st.error(f"{host} turned down the sign-in ({err}). {advice}")
+        return
+    except (imaplib.IMAP4.error, OSError) as err:
+        st.error(f"Couldn't read the mailbox on {host} ({type(err).__name__}: {server_text(err)}). Check the IMAP "
+                 "server name.")
+        return
+    st.session_state.imap = creds
+    st.session_state.workspace = imap_workspace(address)
+    st.session_state.inbox_mode = "imap"
+    run_sync(messages, f"Reading {len(messages)} job email{'s' if len(messages) != 1 else ''} with the AI email "
+                       "router…")
+    if not messages:
+        st.toast(f"Connected. No new job emails in the last {days} days; new ones are picked up automatically.",
+                 icon="📭")
+    st.rerun()
 
 
 # ---------------------------------------------------------------- the board
@@ -306,7 +330,9 @@ def render():
     banner.html(tracker_hero(store, apps, log))  # again, with the numbers after any sync above
 
     if apps.empty:
-        st.info("No applications yet. Connect your inbox, or save jobs from **Jobs of the Week**.")
+        st.info("No application emails found yet. New ones are added here automatically, and you can save jobs from "
+                "**Jobs of the Week**." if st.session_state.inbox_mode == "imap" else
+                "No applications yet. Connect your inbox, or save jobs from **Jobs of the Week**.")
     else:
         board(apps)
 
