@@ -1,0 +1,341 @@
+"""📬 Application Tracker: applications tracked automatically from the inbox by the AI email router."""
+import hashlib
+import imaplib
+import time
+import uuid
+from datetime import datetime, timezone
+
+import pandas as pd
+import streamlit as st
+
+import nav
+from app_data import demo_messages, sync, tracker, workspace
+from config import ROCHESTER_TZ
+from email_agent import graph_dot
+from inbox import demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email
+from tracker import STAGES
+from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, hero, supported
+
+ROUTE_LABELS = {"new_application": "🆕 New application", "status_update": "🔄 Status update", "ignore": "🚫 Ignored",
+                "error": "⚠️ Error"}
+AUTO_SYNC_SECONDS = 120
+
+
+# ---------------------------------------------------------------- inbox sources
+
+def use_demo():
+    if "demo_workspace" not in st.session_state:
+        st.session_state.demo_workspace = f"demo-{uuid.uuid4().hex[:12]}"
+    st.session_state.workspace = st.session_state.demo_workspace
+    st.session_state.inbox_mode = "demo"
+    st.session_state.pop("imap", None)
+
+
+def reset_demo():
+    tracker().delete_workspace(st.session_state.workspace)
+    st.session_state.live_delivered = {}
+    st.session_state.demo_synced = False
+    st.session_state.pop("last_results", None)
+
+
+def deliver_next_email():
+    """Demo: the next held-back email 'arrives' now, and this run reads it."""
+    pending = [m for m in demo_inbox() if m["live"] and m["id"] not in st.session_state.live_delivered]
+    if pending:
+        arrived = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        st.session_state.live_delivered[pending[0]["id"]] = arrived
+        st.session_state.deliver_now = True
+
+
+def run_sync(messages: list[dict], label: str) -> None:
+    with st.status(label, expanded=True) as box:
+        results = sync(messages)
+        for message, decision, action in results:
+            st.markdown(f"**{esc(message['subject'][:80])}**  \n{ROUTE_LABELS.get(decision['route'], decision['route'])}"
+                        f" · {decision.get('category', '').replace('_', ' ')} → {action}")
+        box.update(label=f"Read {len(results)} new email{'s' if len(results) != 1 else ''} · tracker up to date"
+                   if results else "No new emails", state="complete", expanded=False)
+    st.session_state.last_results = [(m["subject"], d["route"], d.get("category", ""), a) for m, d, a in results]
+    if any(d.get("category") == "offer" for _, d, _ in results):
+        st.balloons()
+    changes = [action for _, decision, action in results if decision["route"] in ("new_application", "status_update")]
+    if len(changes) <= 3:
+        for action in changes:
+            st.toast(action, icon="🧭")
+    else:  # a first sync: one summary instead of a stack of toasts (the details are in the status box above)
+        added = sum(1 for _, d, _ in results if d["route"] == "new_application")
+        st.toast(f"The AI router filed {len(results)} emails: {added} new applications, "
+                 f"{len(changes) - added} status updates", icon="🧭")
+
+
+def imap_messages() -> list[dict]:
+    creds = st.session_state.imap
+    return fetch_imap(creds["address"], creds["password"], creds["host"], days=creds["days"])
+
+
+@st.fragment(run_every=AUTO_SYNC_SECONDS)
+def auto_sync():
+    """Connected inbox: check for new mail every two minutes while the page is open."""
+    if st.session_state.get("inbox_mode") != "imap" or "imap" not in st.session_state:
+        return
+    last = st.session_state.get("last_sync", 0)
+    if time.time() - last >= AUTO_SYNC_SECONDS - 5:
+        try:
+            results = sync(imap_messages())
+        except (imaplib.IMAP4.error, OSError) as err:
+            st.caption(f":material/sync_problem: Auto-sync failed ({type(err).__name__}). It will try again.")
+            return
+        if results:
+            st.session_state.last_results = [(m["subject"], d["route"], d.get("category", ""), a)
+                                             for m, d, a in results]
+            st.rerun()
+    st.caption(f":material/sync: Auto-sync every 2 minutes · last checked {ago(pd.Timestamp(last, unit='s', tz='UTC'))}")
+
+
+def inbox_panel():
+    mode = st.session_state.inbox_mode
+    with st.container(border=True):
+        left, right = st.columns([1.1, 2], gap="large")
+        with left:
+            st.markdown("**Inbox**")
+            choice = st.segmented_control("Inbox", ["Demo inbox", "My inbox"], label_visibility="collapsed",
+                                          default="Demo inbox" if mode == "demo" else "My inbox", key="inbox_choice")
+            if choice == "Demo inbox" and mode != "demo":
+                use_demo()
+                st.rerun()
+        with right:
+            if choice == "My inbox" and mode != "imap":
+                connect_form()
+            elif mode == "imap":
+                creds = st.session_state.imap
+                st.markdown(f"Connected to **{esc(creds['address'])}** (read-only). New application emails are "
+                            "read and filed automatically.")
+                cols = st.columns(2)
+                if cols[0].button("Sync now", icon=":material/sync:", width="stretch"):
+                    try:
+                        run_sync(imap_messages(), "Checking your inbox…")
+                    except (imaplib.IMAP4.error, OSError) as err:
+                        st.error(f"Couldn't reach the mailbox ({type(err).__name__}: {err}).")
+                if cols[1].button("Disconnect", icon=":material/link_off:", width="stretch"):
+                    use_demo()
+                    st.rerun()
+                auto_sync()
+            else:
+                left_count = sum(1 for m in demo_inbox() if m["live"] and m["id"] not in st.session_state.live_delivered)
+                st.markdown("Sample emails from **Jordan**, a made-up Simon MBA student, read by the same AI that "
+                            "reads a real inbox. Deliver new mail to watch the tracker update itself.")
+                cols = st.columns([1.4, 1])
+                cols[0].button(f"Simulate new mail ({left_count} left)", icon=":material/mark_email_unread:",
+                               type="primary", width="stretch", disabled=left_count == 0, on_click=deliver_next_email)
+                cols[1].button("Reset demo", icon=":material/restart_alt:", width="stretch", on_click=reset_demo)
+
+
+def connect_form():
+    st.markdown("Connect a mailbox over IMAP to track your real applications. Gmail, Outlook, Yahoo and iCloud "
+                "need an **app password** (turn on 2-Step Verification, then create one in your account's security "
+                "settings), not your normal password. The password stays in this browser session only: it's never "
+                "saved, and mail is only read, never changed.")
+    with st.form("imap"):
+        cols = st.columns([1.4, 1.2, 0.8])
+        address = cols[0].text_input("Email address", placeholder="you@gmail.com")
+        password = cols[1].text_input("App password", type="password")
+        days = cols[2].selectbox("Look back", [30, 60, 90], index=1, format_func=lambda d: f"{d} days")
+        host = st.text_input("IMAP server (optional)", placeholder="filled in for Gmail, Outlook, Yahoo and iCloud")
+        submitted = st.form_submit_button("Connect and sync", icon=":material/link:", type="primary")
+    if submitted:
+        if not address or not password:
+            st.warning("Enter your email address and an app password.")
+            return
+        creds = {"address": address.strip(), "password": password, "host": host.strip() or imap_host_for(address),
+                 "days": days}
+        st.session_state.imap = creds
+        try:
+            messages = imap_messages()
+        except imaplib.IMAP4.error as err:
+            st.session_state.pop("imap", None)
+            st.error(f"The mail server refused the login ({err}). Check the address, and use an app password rather "
+                     "than your account password.")
+            return
+        except OSError as err:
+            st.session_state.pop("imap", None)
+            st.error(f"Couldn't reach {creds['host']} ({type(err).__name__}). Check the IMAP server name.")
+            return
+        st.session_state.workspace = "imap-" + hashlib.sha256(creds["address"].lower().encode()).hexdigest()[:16]
+        st.session_state.inbox_mode = "imap"
+        run_sync(messages, f"Reading {len(messages)} job-related emails with the AI email router…")
+        st.rerun()
+
+
+# ---------------------------------------------------------------- the board
+
+def board(apps: pd.DataFrame):
+    columns = st.columns(len(STAGES), gap="small")
+    for column, stage in zip(columns, STAGES):
+        cards = apps[apps["status"] == stage]
+        with column:
+            st.html(f'<div class="sch-col-head" style="background:{STAGE_COLORS[stage]}">'
+                    f'<span>{STAGE_ICONS[stage]} {stage}</span><span>{len(cards)}</span></div>')
+            for app in cards.itertuples():
+                platform = chip(app.platform, "gray") if app.platform else ""
+                origin = chip("from dashboard", "gold") if app.created_by == "dashboard" else ""
+                next_step = (f'<div class="next">➡️ {esc(app.next_step)}</div>'
+                             if app.next_step and stage not in ("Rejected",) else "")
+                st.html(f'<div class="sch-app" style="--stage:{STAGE_COLORS[stage]}"><b>{esc(app.company)}</b>'
+                        f'<div class="role">{esc(app.role or "Role not stated")}</div>'
+                        f'<div class="when">Updated {ago(app.last_update)}</div>{platform}{origin}{next_step}</div>')
+            if cards.empty:
+                st.caption("—")
+
+
+def timeline(apps: pd.DataFrame):
+    labels = {f"{a.company} · {a.role or 'role not stated'}": a.id for a in apps.itertuples()}
+    picked = st.selectbox("Application", list(labels), label_visibility="collapsed")
+    if not picked:
+        return
+    app_id = labels[picked]
+    app = apps[apps["id"] == app_id].iloc[0]
+    events = tracker().events(workspace(), app_id)
+    left, right = st.columns([2, 1], gap="large")
+    with left:
+        for event in events.itertuples():
+            color = STAGE_COLORS.get(event.status, "#64748B")
+            st.html(f'<div class="sch-app" style="--stage:{color}"><b>{STAGE_ICONS.get(event.status, "")} '
+                    f'{esc(event.status)}</b><div class="role">{esc(event.summary)}</div>'
+                    f'<div class="when">{event.happened_on.tz_convert(ROCHESTER_TZ):%b %d, %Y} · '
+                    f'{"from an email" if event.email_id else "added here"}'
+                    f'</div></div>')
+    with right:
+        st.markdown(f"**{esc(app['company'])}**  \n{esc(app['role'] or '')}")
+        if app["job_url"]:
+            st.link_button("Open posting", app["job_url"], icon=":material/open_in_new:")
+        new_stage = st.selectbox("Fix the stage", STAGES, index=STAGES.index(app["status"]),
+                                 help="If the AI filed an email wrongly, move the application here.")
+        if new_stage != app["status"] and st.button("Update stage", icon=":material/edit:"):
+            now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+            tracker().set_status(workspace(), int(app_id), new_stage, now)
+            tracker().add_event(workspace(), int(app_id), now, new_stage, f"Moved to {new_stage} by hand")
+            st.rerun()
+
+
+def follow_ups(apps: pd.DataFrame):
+    now = pd.Timestamp.now(tz="UTC")
+    quiet = apps[apps["status"].isin(["Applied", "Assessment", "Interview"])].copy()
+    quiet["days"] = (now - quiet["last_update"]).dt.days
+    quiet = quiet[quiet["days"] >= 10].sort_values("days", ascending=False)
+    if quiet.empty:
+        st.success("Nothing has gone quiet for 10+ days. 🎉")
+        return
+    st.caption("Open applications with no email for 10 days or more. A short, polite follow-up often helps.")
+    for app in quiet.itertuples():
+        cols = st.columns([3, 1.3])
+        cols[0].markdown(f"**{esc(app.company)}** · {esc(app.role or 'role not stated')}  \n"
+                         f"{app.status} · no news for **{app.days} days**")
+        if cols[1].button("Draft a follow-up", key=f"follow-{app.id}", icon=":material/edit_note:", width="stretch"):
+            st.session_state.copilot_queue = (f"Draft a short follow-up email for my {app.role or ''} application at "
+                                               f"{app.company}. It's been {app.days} days since the last update.")
+            st.switch_page(nav.PAGES["copilot"])
+
+
+def add_email():
+    st.caption("Paste an email you received, or upload it as an .eml file (in Gmail: ⋮ → Download message). "
+               "The same AI router reads it and files it.")
+    text = st.text_area("Email", height=160, label_visibility="collapsed",
+                        placeholder="From: Recruiting <jobs@company.com>\nSubject: Interview invitation\n\nHi …")
+    upload = st.file_uploader("Or upload an .eml file", type=["eml"])
+    if st.button("Read it with AI", icon=":material/auto_awesome:", type="primary", disabled=not (text.strip() or upload)):
+        message = parse_email(upload.getvalue()) if upload else pasted_email(text)
+        run_sync([message], "Reading the email…")
+        if not st.session_state.get("last_results"):
+            st.info("This email was already in the tracker.")
+
+
+def how_it_works():
+    st.markdown("**A LangGraph router reads every email.**")
+    st.graphviz_chart(graph_dot(), **supported(st.graphviz_chart, width="stretch"))
+    left, right = st.columns(2, gap="large")
+    left.markdown(
+        "1. A keyword pre-filter drops mail that can't be about an application (no AI call needed).\n"
+        "2. The **router LLM** classifies the email with structured output: *application received, "
+        "assessment, interview, offer, rejection, other job email,* or *not job-related*.\n"
+        "3. It hands the email to a **specialist node**: the new-application extractor (company, role, "
+        "location, platform) or the status-update extractor (company, role, next step, date).")
+    right.markdown(
+        "4. Plain code, not the AI, writes the result: it matches the email to an existing application "
+        "(same company, closest role title) or creates one, and never moves an application backwards.\n"
+        "5. Emails are processed in parallel and applied in the order they arrived.\n\n"
+        "Every decision is logged under **AI activity**, and you can fix a stage by hand under **Timeline**.")
+
+
+# ---------------------------------------------------------------- page
+
+def tracker_hero(store, apps: pd.DataFrame | None = None, log: pd.DataFrame | None = None) -> str:
+    apps = store.applications(workspace()) if apps is None else apps
+    log = store.email_log(workspace()) if log is None else log
+    responded = apps[apps["status"].isin(["Assessment", "Interview", "Offer", "Rejected"])]
+    applied = apps[apps["status"] != "Saved"]
+    return hero("Application Tracker", "Apply anywhere. Your tracker updates itself.",
+                "Every application sends a confirmation email, and every next step arrives by email too. An AI email "
+                "router reads them and moves each application from Applied to Interview to Offer, with no typing.",
+                [("applications", f"{len(applied)}"),
+                 ("active", f"{int(apps['status'].isin(['Applied', 'Assessment', 'Interview']).sum())}"),
+                 ("interviews", f"{int((apps['status'] == 'Interview').sum())}"),
+                 ("offers", f"{int((apps['status'] == 'Offer').sum())}"),
+                 ("response rate", f"{len(responded) / len(applied):.0%}" if len(applied) else "–"),
+                 ("emails read by AI", f"{len(log)}")])
+
+
+def render():
+    workspace()
+    if "demo_workspace" not in st.session_state and st.session_state.inbox_mode == "demo":
+        st.session_state.demo_workspace = st.session_state.workspace
+    st.session_state.setdefault("live_delivered", {})
+    store = tracker()
+
+    banner = st.empty()
+    banner.html(tracker_hero(store))
+    inbox_panel()
+    if st.session_state.inbox_mode == "demo":
+        if not st.session_state.get("demo_synced"):
+            st.session_state.demo_synced = True
+            run_sync(demo_messages(), "Reading Jordan's inbox with the AI email router…")
+        elif st.session_state.pop("deliver_now", False):
+            run_sync(demo_messages(), "📨 New mail arrived · the AI router is reading it…")
+
+    apps = store.applications(workspace())
+    log = store.email_log(workspace())
+    banner.html(tracker_hero(store, apps, log))  # again, with the numbers after any sync above
+
+    if apps.empty:
+        st.info("No applications yet. Connect your inbox, or save jobs from **Jobs of the Week**.")
+    else:
+        board(apps)
+
+    tabs = st.tabs(["🧭 AI activity", "🕒 Timeline", "⏰ Follow-ups", "➕ Add an email", "⚙️ How it works"])
+    with tabs[0]:
+        if log.empty:
+            st.caption("No emails read yet.")
+        else:
+            log["sender"] = log["sender"].str.replace(r"\s*<.*>", "", regex=True)
+            log["decision"] = log["route"].map(ROUTE_LABELS).fillna(log["route"])
+            log["category"] = log["category"].str.replace("_", " ")
+            log["received"] = log["received"].dt.tz_convert(ROCHESTER_TZ)  # stored in UTC
+            st.dataframe(log[["received", "sender", "subject", "action", "decision", "category", "reason"]],
+                         hide_index=True, width="stretch", height=420, column_config={
+                             "received": st.column_config.DatetimeColumn("Received", format="MMM D, h:mm a"),
+                             "sender": st.column_config.TextColumn("From", width="small"),
+                             "subject": st.column_config.TextColumn("Subject", width="medium"),
+                             "action": st.column_config.TextColumn("What happened", width="medium"),
+                             "decision": st.column_config.TextColumn("Router decision", width="small"),
+                             "category": st.column_config.TextColumn("Category", width="small"),
+                             "reason": st.column_config.TextColumn("Why (from the router)", width="large")})
+    with tabs[1]:
+        if apps.empty:
+            st.caption("No applications yet.")
+        else:
+            timeline(apps)
+    with tabs[2]:
+        follow_ups(apps)
+    with tabs[3]:
+        add_email()
+    with tabs[4]:
+        how_it_works()
