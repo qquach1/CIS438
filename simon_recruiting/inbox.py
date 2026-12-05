@@ -11,6 +11,7 @@ import hashlib
 import imaplib
 import json
 import re
+import ssl
 from datetime import datetime, timedelta, timezone
 from email.policy import default as default_policy
 from email.utils import parsedate_to_datetime
@@ -27,9 +28,16 @@ JOB_HINTS = re.compile(
 IMAP_HOSTS = {"gmail.com": "imap.gmail.com", "googlemail.com": "imap.gmail.com", "outlook.com": "outlook.office365.com",
               "hotmail.com": "outlook.office365.com", "live.com": "outlook.office365.com",
               "yahoo.com": "imap.mail.yahoo.com", "icloud.com": "imap.mail.me.com", "me.com": "imap.mail.me.com"}
-GMAIL_QUERY = ('newer_than:{days}d (subject:(application OR applying OR applied OR candidacy OR interview OR '
-               'assessment OR offer OR "next steps" OR "your application") OR from:(greenhouse OR lever OR '
-               'myworkday OR workday OR icims OR ashbyhq OR smartrecruiters OR jobvite OR taleo OR linkedin OR indeed))')
+# Gmail runs this search itself (X-GM-RAW takes Gmail's search-box syntax), so only matching emails are downloaded.
+# LinkedIn and Indeed send far more alerts than application emails, so only their application senders count.
+GMAIL_QUERY = ('newer_than:{days}d -category:promotions (subject:(application OR applying OR applied OR candidacy OR '
+               'interview OR assessment OR offer OR "next steps") OR from:(greenhouse OR lever OR myworkday OR '
+               'workday OR icims OR ashbyhq OR smartrecruiters OR jobvite OR taleo OR jobs-noreply@linkedin.com OR '
+               'indeedapply@indeed.com))')
+
+
+class LoginRefused(imaplib.IMAP4.error):
+    """The mail server turned down the address and password."""
 
 
 def looks_job_related(message: dict) -> bool:
@@ -60,33 +68,84 @@ def imap_host_for(address: str) -> str:
     return IMAP_HOSTS.get(domain, f"imap.{domain}")
 
 
-def fetch_imap(address: str, password: str, host: str = "", days: int = 60, limit: int = 150) -> list[dict]:
-    """Recent job-related emails from a mailbox, read-only (nothing is marked as read, moved or deleted).
+def imap_quoted(text: str) -> str:
+    """Text as one IMAP quoted string (RFC 3501): backslashes and double quotes inside are escaped."""
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
-    Gmail, Outlook, Yahoo and iCloud need an app password, not the account password: with 2-Step
-    Verification on, create one in the account's security settings.
+
+def server_text(err: Exception) -> str:
+    """What the mail server said, from an imaplib error (which wraps the server's reply in bytes)."""
+    detail = err.args[0] if err.args else err
+    return detail.decode(errors="replace") if isinstance(detail, bytes) else str(detail)
+
+
+def fetch_imap(address: str, password: str, host: str = "", days: int = 60, limit: int = 150,
+               skip: set[str] | None = None) -> list[dict]:
+    """Recent job-related emails from a mailbox, oldest first. Read-only: the inbox is opened with EXAMINE and
+    emails are read with BODY.PEEK, so nothing is marked as read, moved or deleted.
+
+    Gmail, Yahoo and iCloud need an app password, not the account password: with 2-Step Verification on, create
+    one in the account's security settings. The server's certificate is checked before the password is sent.
+
+    `skip` holds Message-IDs not to download again (emails the tracker has already read). Emails this call finds
+    aren't job-related are added to it, so the next check downloads only mail it hasn't seen.
     """
+    skip = set() if skip is None else skip
     host = host or imap_host_for(address)
-    with imaplib.IMAP4_SSL(host, timeout=30) as box:
-        box.login(address, password)
+    with imaplib.IMAP4_SSL(host, ssl_context=ssl.create_default_context(), timeout=30) as box:
+        gmail = "X-GM-EXT-1" in box.capabilities or host.endswith("gmail.com")  # Gmail, including Google Workspace
+        # Google shows app passwords in groups ("abcd efgh ijkl mnop"), and only app passwords work over IMAP
+        try:
+            box.login(address, password.replace(" ", "") if gmail else password)
+        except (imaplib.IMAP4.error, UnicodeEncodeError) as err:  # imaplib can only send ASCII passwords
+            raise LoginRefused(server_text(err)) from err
         box.select("INBOX", readonly=True)
-        if "gmail" in host:
-            status, data = box.search(None, "X-GM-RAW", f'"{GMAIL_QUERY.format(days=days)}"')
+        if gmail:
+            status, data = box.search(None, "X-GM-RAW", imap_quoted(GMAIL_QUERY.format(days=days)))
         else:
             since = (datetime.now() - timedelta(days=days)).strftime("%d-%b-%Y")
             status, data = box.search(None, "SINCE", since)
-        ids = data[0].split()[-limit * 3:] if status == "OK" and data and data[0] else []
+        numbers = data[0].split()[-limit * 3:] if status == "OK" and data and data[0] else []
+        known = header_message_ids(box, numbers)
+        fresh = [n for n in reversed(numbers) if known.get(n) not in skip]  # newest first: the limit keeps the latest
         messages = []
-        for num in reversed(ids):  # newest first, so the limit keeps the most recent
-            status, parts = box.fetch(num, "(BODY.PEEK[])")
-            if status != "OK" or not parts or not isinstance(parts[0], tuple):
-                continue
-            message = parse_email(parts[0][1])
-            if looks_job_related(message):
-                messages.append(message)
+        for start in range(0, len(fresh), 25):
+            for raw in fetch_whole(box, fresh[start:start + 25]):
+                try:
+                    message = parse_email(raw)
+                except Exception:  # noqa: BLE001 (one malformed email shouldn't stop the sync)
+                    continue
+                if message["id"] in skip:  # an email with no Message-ID is only recognized once it's downloaded
+                    continue
+                if looks_job_related(message):
+                    messages.append(message)
+                else:
+                    skip.add(message["id"])
             if len(messages) >= limit:
                 break
-    return sorted(messages, key=lambda m: m["received"])
+    return sorted(messages[:limit], key=lambda m: m["received"])
+
+
+def header_message_ids(box: imaplib.IMAP4, numbers: list[bytes]) -> dict[bytes, str]:
+    """Message number -> Message-ID, read from the headers alone (a few hundred bytes per email)."""
+    found = {}
+    for start in range(0, len(numbers), 200):
+        status, parts = box.fetch(b",".join(numbers[start:start + 200]), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+        for part in parts if status == "OK" else []:
+            if isinstance(part, tuple) and part[1]:
+                ident = message_id(email.message_from_bytes(part[1], policy=default_policy))
+                if ident:
+                    found[part[0].split()[0]] = ident
+    return found
+
+
+def fetch_whole(box: imaplib.IMAP4, numbers: list[bytes]) -> list[bytes]:
+    """The full emails, in the order asked for, with one FETCH command."""
+    if not numbers:
+        return []
+    status, parts = box.fetch(b",".join(numbers), "(BODY.PEEK[])")
+    found = {part[0].split()[0]: part[1] for part in parts if isinstance(part, tuple)} if status == "OK" else {}
+    return [found[number] for number in numbers if found.get(number)]
 
 
 # ---------------------------------------------------------------- one email: raw bytes, .eml file or pasted text
@@ -108,10 +167,18 @@ def parse_email(raw: bytes | str) -> dict:
         received = parsedate_to_datetime(message.get("Date")).astimezone(timezone.utc)
     except (TypeError, ValueError):
         received = datetime.now(timezone.utc)
-    ident = message.get("Message-ID") or hashlib.sha1(f"{message.get('Subject')}{received}".encode()).hexdigest()
-    return {"id": ident.strip(), "received": received.replace(microsecond=0).isoformat(),
+    ident = message_id(message) or hashlib.sha1(f"{message.get('Subject')}{received}".encode()).hexdigest()
+    return {"id": ident, "received": received.replace(microsecond=0).isoformat(),
             "sender": str(message.get("From", "")), "subject": str(message.get("Subject", "")),
             "body": re.sub(r"\n{3,}", "\n\n", body or "").strip()[:8000]}
+
+
+def message_id(message) -> str:
+    """An email's Message-ID, read the same way from a whole email and from its headers alone."""
+    try:
+        return str(message.get("Message-ID") or "").strip()
+    except Exception:  # noqa: BLE001 (a malformed header counts as none)
+        return ""
 
 
 def pasted_email(text: str) -> dict:

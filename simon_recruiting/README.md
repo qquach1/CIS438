@@ -111,14 +111,21 @@ results are cached.
 
 ## Connecting a real inbox
 
-On **Application Tracker → My inbox**, enter an email address and an **app password**. Gmail, Outlook, Yahoo
-and iCloud need one: turn on 2-Step Verification, then create an app password in your account's security
-settings.
+On **Application Tracker → My inbox**, enter an email address and an **app password**. Gmail, Yahoo and iCloud
+need one: turn on 2-Step Verification, then create an app password in your account's security settings. A Gmail
+app password works with or without its spaces.
 
-- The app only reads mail, with IMAP `BODY.PEEK`, so messages stay unread. It never sends, moves or deletes
-  anything.
-- The password is kept in the app's memory for your session only and is never written to disk.
-- While the page is open, it checks for new mail every 2 minutes.
+Microsoft accounts can't connect this way. Outlook.com and Hotmail stopped accepting passwords from other apps in
+September 2024, and school Microsoft 365 accounts such as Simon's already had. Forward your job emails to a Gmail
+account instead, or add them by hand (below).
+
+- For Gmail, the app runs Gmail's own search, so only likely job emails are downloaded. Promotions and LinkedIn
+  job alerts are left out.
+- The app only reads mail. It opens the inbox read-only (`EXAMINE`) and reads with `BODY.PEEK`, so messages stay
+  unread. It never sends, moves or deletes anything.
+- It checks the mail server's certificate before sending the password. The password is kept in the app's memory
+  for your session only and is never written to disk.
+- While the page is open, it checks for new mail every 2 minutes and downloads only emails it hasn't read yet.
 
 You can also paste an email or upload an `.eml` file under **Add an email**.
 
@@ -149,6 +156,6 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 - H-1B counts are approvals, not job offers, and past sponsorship doesn't guarantee a role will be sponsored.
   Some roles, such as defense work that needs a clearance, are limited to US persons.
 - The job feed covers the 77 employers in `companies.py`, not every company that hires MBAs.
-- The JSearch and real-inbox (IMAP) paths are built but were tested without live credentials. The demo inbox is
-  fictional.
+- The JSearch path was tested without a live key. The IMAP path was tested against a local test server that
+  behaves like Gmail, not a live account. The demo inbox is fictional.
 - On Community Cloud the tracker database lives on the app's temporary disk and resets when the app restarts.
