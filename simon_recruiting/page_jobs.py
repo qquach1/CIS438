@@ -11,10 +11,11 @@ from copilot import market_stats
 from feed import this_week
 from jobs import FUNCTIONS, US_STATES, state_of
 from sponsorship import LIKELY_TO_SPONSOR, RULED_OUT, rank
-from ui import (FUNCTION_COLORS, ago, chip, esc, hero, short_location, show_chart, supported, visa_chip, visa_label,
-                visa_words)
+from ui import (FUNCTION_ORDER, ago, brief_header, chip, esc, hero, icon, label, short_location, show_chart, supported,
+                visa_chip, visa_label, visa_words)
 
 WINDOWS = {"7 days": 7, "14 days": 14, "30 days": 30}
+SPONSOR_KINDS = ["10+ H-1Bs in FY22", "Under 10"]
 LEVELS = ["MBA Internship", "Associate", "Manager", "Senior", "Director+"]
 # Nested: "likely to sponsor" postings are all open to visa holders
 VISA_FILTERS = ["Any sponsorship status", "Open to visa holders", "Likely to sponsor"]
@@ -37,17 +38,17 @@ def feed_status():
 
 def save_job(job: dict):
     tracker().save_job(workspace(), job)
-    st.toast(f"Saved **{job['company']}** – {job['title']} to your tracker", icon="🔖")
+    st.toast(f"Saved **{job['company']}** – {job['title']} to your tracker", icon=":material/bookmark_added:")
 
 
 def opened_job(job: dict):
     """Apply opens the posting in a new tab and saves the job; its confirmation email then moves it to Applied."""
     tracker().save_job(workspace(), job)
     st.toast(f"Opened **{job['company']}**'s posting · saved to your tracker until the confirmation email arrives",
-             icon="🚀")
+             icon=":material/open_in_new:")
 
 
-def job_card(job: pd.Series) -> str:
+def job_card(job: pd.Series, order: int = 0) -> str:
     chips = [chip(job["function"], "")]
     if job["mba_mentioned"]:
         chips.insert(0, chip("Asks for an MBA", "gold"))
@@ -60,9 +61,9 @@ def job_card(job: pd.Series) -> str:
     says = f'<div class="says" title="{esc(quote)}">“{esc(quote)}”</div>' if quote else ""
     if note:  # the posting doesn't rule sponsorship in or out, but many of the employer's other postings do
         says += '<div class="says">' + esc(f"{note}." if quote else f"This posting doesn't say; {note}.") + "</div>"
-    return (f'<div class="sch-card job"><div class="co">{esc(job["company"])} · {esc(job["industry"])}</div>'
-            f'<div class="ti" title="{esc(job["title"])}">{esc(job["title"])}</div>'
-            f'<div class="meta" title="{esc(job["location"])}">📍 {esc(short_location(job["location"]))} · '
+    return (f'<div class="sch-card job" style="--i:{order}"><div class="co">{esc(job["company"])} · '
+            f'{esc(job["industry"])}</div><div class="ti" title="{esc(job["title"])}">{esc(job["title"])}</div>'
+            f'<div class="meta" title="{esc(job["location"])}">{icon("location_on")} {esc(short_location(job["location"]))} · '
             f'posted {ago(job["posted"])}</div><div>{"".join(chips)}</div>{says}</div>')
 
 
@@ -75,42 +76,52 @@ def job_buttons(job: pd.Series):
                  on_click=save_job, args=(record,))
 
 
+# The charts set no colors of their own: marks take the theme's chart colors, so they suit light and dark.
+def ranked_bars(counts: pd.DataFrame, name: str, title: str, color=None, extra_tooltips=()):
+    """Horizontal bars, longest first, with each count at the end of its bar instead of an x axis."""
+    order = counts.sort_values("jobs", ascending=False)[name].tolist()  # sort="-x" is dropped when layers differ
+    base = alt.Chart(counts).encode(
+        y=alt.Y(f"{name}:N", sort=order, title=None,
+                axis=alt.Axis(labelLimit=180, labelOverlap=False, ticks=False, domain=False, labelPadding=6)),
+        x=alt.X("jobs:Q", title=None, axis=None, scale=alt.Scale(domain=[0, int(counts["jobs"].max() * 1.15) + 1])),
+        tooltip=[alt.Tooltip(f"{name}:N", title=title), alt.Tooltip("jobs:Q", title="Roles"), *extra_tooltips])
+    bars = base.mark_bar(cornerRadiusEnd=4)
+    if color is not None:
+        bars = bars.encode(color=color)
+    # ui.CSS recolors chart text for the theme; this gray is the fallback, readable on light and dark
+    labels = base.mark_text(align="left", dx=5, fontSize=12, color="#808495").encode(text="jobs:Q")
+    return (bars + labels).properties(height=300)
+
+
 def function_chart(frame: pd.DataFrame):
     counts = frame["function"].value_counts().reset_index()
     counts.columns = ["function", "jobs"]
-    return (alt.Chart(counts).mark_bar(cornerRadiusEnd=4)
-            .encode(x=alt.X("jobs:Q", title=None),
-                    y=alt.Y("function:N", sort="-x", title=None, axis=alt.Axis(labelLimit=180, labelOverlap=False)),
-                    color=alt.Color("function:N", scale=alt.Scale(domain=list(FUNCTION_COLORS),
-                                                                  range=list(FUNCTION_COLORS.values())), legend=None),
-                    tooltip=["function", "jobs"])
-            .properties(height=300))
+    return ranked_bars(counts, "function", "Function")
 
 
 def company_chart(frame: pd.DataFrame):
     counts = (frame.groupby(["company"]).agg(jobs=("id", "count"), sponsors=("h1b_approvals", "first"))
               .sort_values("jobs", ascending=False).head(10).reset_index())
-    counts["H-1B sponsor"] = counts["sponsors"].map(lambda n: "10+ H-1Bs in FY22" if n >= 10 else "Under 10")
-    return (alt.Chart(counts).mark_bar(cornerRadiusEnd=4)
-            .encode(x=alt.X("jobs:Q", title=None),
-                    y=alt.Y("company:N", sort="-x", title=None, axis=alt.Axis(labelLimit=160, labelOverlap=False)),
-                    color=alt.Color("H-1B sponsor:N", scale=alt.Scale(domain=["10+ H-1Bs in FY22", "Under 10"],
-                                                                      range=["#1E40AF", "#A5B4D6"]),
-                                    legend=alt.Legend(orient="bottom", title=None, labelLimit=140)),
-                    tooltip=["company", "jobs", alt.Tooltip("sponsors:Q", title="H-1B approvals FY22")])
-            .properties(height=300))
+    counts["H-1B sponsor"] = counts["sponsors"].map(lambda n: SPONSOR_KINDS[0] if n >= 10 else SPONSOR_KINDS[1])
+    color = alt.Color("H-1B sponsor:N", scale=alt.Scale(domain=SPONSOR_KINDS),
+                      legend=alt.Legend(orient="bottom", title=None, labelLimit=140))
+    return ranked_bars(counts, "company", "Company", color, [alt.Tooltip("sponsors:Q", title="H-1B approvals FY22")])
 
 
 def daily_chart(frame: pd.DataFrame):
     days = frame.assign(day=frame["posted"].dt.tz_convert("America/New_York").dt.date).groupby("day").size()
     days = days.reset_index(name="jobs")
     days["day"] = pd.to_datetime(days["day"])
-    return (alt.Chart(days).mark_area(line={"color": "#1E40AF"}, color=alt.Gradient(
-        gradient="linear", stops=[alt.GradientStop(color="#FFFFFF", offset=0), alt.GradientStop(color="#93A8E8", offset=1)],
-        x1=1, x2=1, y1=1, y2=0))
-            .encode(x=alt.X("day:T", title=None, axis=alt.Axis(format="%b %d")), y=alt.Y("jobs:Q", title=None),
-                    tooltip=[alt.Tooltip("day:T", format="%a %b %d"), "jobs"])
-            .properties(height=300))
+    hover = alt.selection_point(fields=["day"], nearest=True, on="mouseover", clear="mouseout", empty=False)
+    base = alt.Chart(days).encode(x=alt.X("day:T", title=None, axis=alt.Axis(format="%b %d", grid=False)),
+                                  y=alt.Y("jobs:Q", title=None))
+    return (base.mark_area(opacity=.16, interpolate="monotone")
+            + base.mark_line(strokeWidth=2, interpolate="monotone")
+            + base.mark_point(filled=True, size=70)
+            .encode(opacity=alt.condition(hover, alt.value(1), alt.value(0)),
+                    tooltip=[alt.Tooltip("day:T", title="Day", format="%a %b %d"),
+                             alt.Tooltip("jobs:Q", title="Roles posted")])
+            .add_params(hover)).properties(height=300)
 
 
 def render():
@@ -145,8 +156,9 @@ def ai_brief(stats: dict):
     try:
         with st.spinner("Writing this week's AI brief…"):
             brief = cached_jobs_brief(json.dumps(stats, sort_keys=True, default=str))
-        st.html('<div class="sch-brief"><h4>✨ AI brief · this week in MBA recruiting</h4></div>')
-        st.markdown(brief.replace("$", r"\$"))
+        with st.container(key="brief_jobs"):
+            st.html(brief_header("This week in MBA recruiting"))
+            st.markdown(brief.replace("$", r"\$"))
     except Exception as err:  # no API key or an API error: the dashboard still works
         st.caption(f"AI brief unavailable ({type(err).__name__}).")
 
@@ -165,7 +177,7 @@ def listing(jobs: pd.DataFrame, feed):
                                           label_visibility="collapsed") or "7 days"
         sort = top[3].selectbox("Sort", ["Best MBA fit", "Newest", "Best for visa holders"], label_visibility="collapsed")
         functions = st.pills("Function", sorted({name for name, _ in FUNCTIONS} | {"Other MBA role"},
-                                                key=lambda n: list(FUNCTION_COLORS).index(n)),
+                                                key=FUNCTION_ORDER.index),
                              selection_mode="multi", label_visibility="collapsed")
         more = st.columns([1.25, 1.05, 0.7, 1.3])
         visa_filter = more[0].selectbox("Sponsorship", VISA_FILTERS, label_visibility="collapsed")
@@ -210,7 +222,7 @@ def listing(jobs: pd.DataFrame, feed):
     for row_start in range(0, len(picks), 3):
         row = [job for _, job in picks.iloc[row_start:row_start + 3].iterrows()]
         # One grid per row keeps the cards the same height, so the buttons below them line up
-        st.html(f'<div class="sch-grid">{"".join(job_card(job) for job in row)}</div>')
+        st.html(f'<div class="sch-grid">{"".join(job_card(job, row_start + i) for i, job in enumerate(row))}</div>')
         for column, job in zip(st.columns(3), row):
             with column:
                 job_buttons(job)
@@ -218,13 +230,13 @@ def listing(jobs: pd.DataFrame, feed):
     st.subheader("The market at a glance", anchor=False)
     charts = st.columns(3)
     with charts[0]:
-        st.caption("**Roles by function**")
+        st.html(label("Roles by function"))
         show_chart(function_chart(view))
     with charts[1]:
-        st.caption("**Who's hiring most**")
+        st.html(label("Who's hiring most"))
         show_chart(company_chart(view))
     with charts[2]:
-        st.caption("**Postings per day**")
+        st.html(label("Roles posted per day"))
         show_chart(daily_chart(view))
 
     st.subheader("All matching roles", anchor=False)

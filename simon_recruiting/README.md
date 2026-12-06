@@ -178,6 +178,7 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 | `news.py` | Federal Register and Google News |
 | `inbox.py`, `tracker.py` | Demo inbox, IMAP and `.eml` parsing; the SQLite tracker |
 | `app_data.py`, `config.py`, `ui.py`, `nav.py` | Caching, settings, styling helpers, page registry |
+| `.streamlit/config.toml`, `assets/` | The theme (light and dark follow the viewer's system setting; switch in ⋮ → Settings), fonts, the seal and the creator photo. Fill in `CREATOR` in `ui.py` for the sidebar card |
 
 ## Limits
 

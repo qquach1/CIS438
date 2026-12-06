@@ -14,7 +14,7 @@ from config import ROCHESTER_TZ
 from email_agent import graph_dot
 from inbox import LoginRefused, demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email, server_text
 from tracker import STAGES
-from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, hero, supported
+from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, hero, icon, supported
 
 ROUTE_LABELS = {"new_application": "🆕 New application", "status_update": "🔄 Status update", "ignore": "🚫 Ignored",
                 "error": "⚠️ Error"}
@@ -66,11 +66,11 @@ def run_sync(messages: list[dict], label: str) -> None:
     changes = [action for _, decision, action in results if decision["route"] in ("new_application", "status_update")]
     if len(changes) <= 3:
         for action in changes:
-            st.toast(action, icon="🧭")
+            st.toast(action, icon=":material/alt_route:")
     else:  # a first sync: one summary instead of a stack of toasts (the details are in the status box above)
         added = sum(1 for _, d, _ in results if d["route"] == "new_application")
         st.toast(f"The AI router filed {len(results)} emails: {added} new applications, "
-                 f"{len(changes) - added} status updates", icon="🧭")
+                 f"{len(changes) - added} status updates", icon=":material/alt_route:")
 
 
 def imap_workspace(address: str) -> str:
@@ -186,7 +186,7 @@ def connect_form():
                        "router…")
     if not messages:
         st.toast(f"Connected. No new job emails in the last {days} days; new ones are picked up automatically.",
-                 icon="📭")
+                 icon=":material/inbox:")
     st.rerun()
 
 
@@ -197,14 +197,14 @@ def board(apps: pd.DataFrame):
     for column, stage in zip(columns, STAGES):
         cards = apps[apps["status"] == stage]
         with column:
-            st.html(f'<div class="sch-col-head" style="background:{STAGE_COLORS[stage]}">'
-                    f'<span>{STAGE_ICONS[stage]} {stage}</span><span>{len(cards)}</span></div>')
-            for app in cards.itertuples():
+            st.html(f'<div class="sch-col-head" style="--stage:{STAGE_COLORS[stage]}">'
+                    f'<span>{icon(STAGE_ICONS[stage])}{stage}</span><span class="n">{len(cards)}</span></div>')
+            for i, app in enumerate(cards.itertuples()):
                 platform = chip(app.platform, "gray") if app.platform else ""
                 origin = chip("from dashboard", "gold") if app.created_by == "dashboard" else ""
-                next_step = (f'<div class="next">➡️ {esc(app.next_step)}</div>'
+                next_step = (f'<div class="next">{icon("arrow_forward")}{esc(app.next_step)}</div>'
                              if app.next_step and stage not in ("Rejected",) else "")
-                st.html(f'<div class="sch-app" style="--stage:{STAGE_COLORS[stage]}"><b>{esc(app.company)}</b>'
+                st.html(f'<div class="sch-app" style="--stage:{STAGE_COLORS[stage]}; --i:{i}"><b>{esc(app.company)}</b>'
                         f'<div class="role">{esc(app.role or "Role not stated")}</div>'
                         f'<div class="when">Updated {ago(app.last_update)}</div>{platform}{origin}{next_step}</div>')
             if cards.empty:
@@ -221,9 +221,10 @@ def timeline(apps: pd.DataFrame):
     events = tracker().events(workspace(), app_id)
     left, right = st.columns([2, 1], gap="large")
     with left:
-        for event in events.itertuples():
-            color = STAGE_COLORS.get(event.status, "#64748B")
-            st.html(f'<div class="sch-app" style="--stage:{color}"><b>{STAGE_ICONS.get(event.status, "")} '
+        for i, event in enumerate(events.itertuples()):
+            color = STAGE_COLORS.get(event.status, "#8A94AD")
+            mark = icon(STAGE_ICONS[event.status]) if event.status in STAGE_ICONS else ""
+            st.html(f'<div class="sch-app" style="--stage:{color}; --i:{i}"><b>{mark}'
                     f'{esc(event.status)}</b><div class="role">{esc(event.summary)}</div>'
                     f'<div class="when">{event.happened_on.tz_convert(ROCHESTER_TZ):%b %d, %Y} · '
                     f'{"from an email" if event.email_id else "added here"}'
@@ -305,7 +306,7 @@ def tracker_hero(store, apps: pd.DataFrame | None = None, log: pd.DataFrame | No
                  ("interviews", f"{int((apps['status'] == 'Interview').sum())}"),
                  ("offers", f"{int((apps['status'] == 'Offer').sum())}"),
                  ("response rate", f"{len(responded) / len(applied):.0%}" if len(applied) else "–"),
-                 ("emails read by AI", f"{len(log)}")])
+                 ("emails read by AI", f"{len(log)}")], live=True)
 
 
 def render():
@@ -336,7 +337,8 @@ def render():
     else:
         board(apps)
 
-    tabs = st.tabs(["🧭 AI activity", "🕒 Timeline", "⏰ Follow-ups", "➕ Add an email", "⚙️ How it works"])
+    tabs = st.tabs([":material/alt_route: AI activity", ":material/timeline: Timeline", ":material/alarm: Follow-ups",
+                    ":material/add: Add an email", ":material/account_tree: How it works"])
     with tabs[0]:
         if log.empty:
             st.caption("No emails read yet.")
