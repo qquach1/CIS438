@@ -5,7 +5,7 @@ import uuid
 
 import streamlit as st
 
-from app_data import federal_register, job_feed, tracker, visa_news, workspace
+from app_data import ensure_demo_synced, federal_register, job_feed, tracker, visa_news, workspace
 from config import endpoint_host
 from copilot import MODES, Copilot, shorten
 from ui import escape_dollars, hero, supported
@@ -149,6 +149,9 @@ def render():
     with st.chat_message("user", avatar=AVATARS["user"]):
         st.markdown(escape_dollars(question))
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
+        if st.session_state.inbox_mode == "demo" and not st.session_state.get("demo_synced"):
+            with st.spinner("Reading Jordan's demo inbox first…"):  # opened before the Tracker, which reads it
+                ensure_demo_synced()
         status = st.status("Thinking…", expanded=show_steps)
 
         def on_step(step):

@@ -123,3 +123,14 @@ def sync(messages: list[dict]) -> list[tuple[dict, dict, str]]:
             continue  # not logged, so the next sync tries again
         results.append((message, decision, store.apply_decision(ws, message, decision)))
     return results
+
+
+def ensure_demo_synced(read=sync) -> bool:
+    """Read the demo inbox into the tracker if no page has yet this session: the Tracker does on its first visit, the
+    Copilot before its first answer, so its tracker agent sees Jordan's applications even when it's opened first.
+    read(messages) does the reading; the Tracker's shows each email in a status box. True if it read it just now."""
+    if st.session_state.get("inbox_mode") != "demo" or st.session_state.get("demo_synced"):
+        return False
+    st.session_state.demo_synced = True  # before reading, so no page ever reads it twice
+    read(demo_messages())
+    return True
