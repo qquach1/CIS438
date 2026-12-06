@@ -9,6 +9,8 @@ one Streamlit app, with LangGraph agents doing the reading and routing.
 
 ## What's in it
 
+The app opens on a title page that sums up the hub in one sentence and links to each of its four pages:
+
 | Page | What it does | The AI part |
 |---|---|---|
 | **Jobs of the Week** | MBA-track roles from 77 employers' job boards, ranked by an MBA-fit score (asks for an MBA, MBA internship, core function, level, recency), with a sponsorship check on every posting, filters for visa holders, charts and Apply / Save buttons. | The **sponsorship check** reads what each posting says about visas (below), and a weekly brief is written from the feed's numbers (`gpt-4.1-mini`). |
@@ -167,7 +169,8 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 
 | File | What's in it |
 |---|---|
-| `st_recruiting.py` | Entry point: theme, sidebar navigation, and the sidebar's inbox, data-sources and creator cards |
+| `st_recruiting.py` | Entry point: theme, navigation, and the sidebar's inbox, data-sources and creator cards. It loads the four pages and the H-1B table in a background thread while the title page shows |
+| `page_welcome.py` | The title page: the hub in one sentence, two buttons in, and a card for each page |
 | `page_jobs.py`, `page_international.py`, `page_tracker.py`, `page_copilot.py` | The four pages |
 | `email_agent.py` | The LangGraph email router |
 | `copilot.py` | The Copilot's agents, tools, supervisor and router |
@@ -178,7 +181,7 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 | `news.py` | Federal Register and Google News |
 | `inbox.py`, `tracker.py` | Demo inbox, IMAP and `.eml` parsing; the SQLite tracker |
 | `app_data.py`, `config.py`, `ui.py`, `nav.py` | Caching, settings, the dashboard components (page header, stat tiles, cards, Kanban lanes) and their CSS, page registry |
-| `.streamlit/config.toml`, `assets/` | The theme (light and dark follow the viewer's system setting; switch in ⋮ → Settings), fonts, the seal and the creator photo. The dashboard layout takes its cues from Lovable's Hybrid Desk Booking template, in Rochester colors. Fill in `CREATOR` in `ui.py` for the sidebar card |
+| `.streamlit/config.toml`, `assets/` | The theme (light and dark follow the viewer's system setting; switch in ⋮ → Settings), fonts, the seal and the creator photo. The type follows Rochester's brand: Inter for text, and Source Serif 4 for page titles, standing in for the brand's Ivy Presto, which isn't free; code is in JetBrains Mono. The dashboard layout takes its cues from Lovable's Hybrid Desk Booking template, in Rochester colors. Fill in `CREATOR` in `ui.py` for the sidebar card |
 
 ## Limits
 

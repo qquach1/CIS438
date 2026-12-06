@@ -1,8 +1,8 @@
 # Simon Career Hub theme: a SaaS dashboard layout (modeled on Lovable's "Hybrid Desk Booking" template: a light
-# sidebar, a white canvas, bordered cards and stat tiles) in the University of Rochester's colors: URochester Navy,
-# Dandelion Yellow for calls to action and Meliora Blue for interaction. There's a light and a dark theme; the app
-# follows the visitor's system setting, and they can switch under ⋮ → Settings. ui.py styles the custom cards to
-# match whichever theme is active.
+# sidebar, a white canvas, bordered cards and stat tiles) in the University of Rochester's fonts and colors:
+# URochester Navy, Dandelion Yellow for calls to action and Meliora Blue for interaction. There's a light and a dark
+# theme; the app follows the visitor's system setting, and they can switch under ⋮ → Settings. ui.py styles the
+# custom cards to match whichever theme is active.
 # Streamlit reads this file from the app's own folder, locally and on Community Cloud.
 
 [client]
@@ -10,10 +10,13 @@ toolbarMode = "viewer"  # no Deploy button or developer menu items in the demo
 
 # ------------------------------------------------------------------ shared by both themes
 [theme]
-# DM Sans, as in the template. Streamlit writes font names into CSS unquoted, so a name must not contain digits
-# (a name like "Source Serif 4" makes the rule invalid).
-font = "DM Sans:https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap"
-headingFont = "DM Sans:https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap"
+# The University of Rochester's brand fonts (brand.rochester.edu/visual-identity/typography): Inter for text, and
+# Ivy Presto for Heading 1 and 2 only. Ivy Presto isn't free, so ui.py sets those two levels in Source Serif 4 (with
+# Georgia, the brand guide's fallback). Code is in JetBrains Mono. Streamlit writes font names into CSS unquoted, so a
+# name here must not contain digits (a name like "Source Serif 4" makes the rule invalid); ui.py loads that one.
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap"
 headingFontSizes = ["1.75rem", "1.5rem", "1.15rem", "1.05rem", "1rem", "0.9rem"]
 headingFontWeights = [700, 700, 700, 650, 600, 600]
 metricValueFontSize = "1.6rem"

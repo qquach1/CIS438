@@ -2,6 +2,9 @@
 # Run from this folder:  streamlit run st_recruiting.py
 """Simon Career Hub: an MBA recruiting platform with a live jobs dashboard, an international-student hub,
 an inbox-synced application tracker, and a multi-agent Career Copilot."""
+import importlib
+import inspect
+import threading
 from pathlib import Path
 
 import streamlit as st
@@ -9,6 +12,8 @@ import streamlit as st
 st.set_page_config(page_title="Simon Career Hub", page_icon=str(Path(__file__).parent / "assets" / "seal-64.png"),
                    layout="wide")
 
+import nav  # noqa: E402
+import page_welcome  # noqa: E402
 from config import endpoint_host, fast_model_name, chat_model_name, load_settings  # noqa: E402
 from ui import CSS, FOOTER, SEAL, sidebar  # noqa: E402
 
@@ -20,26 +25,76 @@ if not load_settings():
              "folder above it. On Streamlit Community Cloud, add `OPENAI_API_KEY` under the app's **Settings → Secrets**.")
     st.stop()
 
-with st.spinner("Starting Simon Career Hub…"):  # LangChain and LangGraph take a few seconds to import
-    import nav
-    import page_copilot
-    import page_international
-    import page_jobs
-    import page_tracker
-    from app_data import workspace
-    from companies import EMPLOYERS
+# A new server takes a while to start: the four app pages import LangChain, LangGraph and pandas, and the H-1B table
+# behind the jobs' sponsorship checks takes seconds to build. So each page imports its module when it runs, and a
+# background thread does all of it while the first visitor reads the title page, which shows at once.
+APP_PAGES = ["page_jobs", "page_international", "page_tracker", "page_copilot"]
+
+
+def load_app_pages() -> None:
+    for module in APP_PAGES:
+        importlib.import_module(module)
+
+
+@st.cache_resource(show_spinner=False)
+def warm_up() -> threading.Event:
+    """Starts loading the app pages, then the H-1B table, in a background thread (once per server). The returned
+    event is set when it's done. A page opened sooner waits for the modules it imports (Python lets one thread import
+    a module at a time)."""
+    ready = threading.Event()
+
+    def load():
+        try:
+            load_app_pages()
+            import h1b
+            h1b.employer_sponsorship()
+        except Exception:  # the page that needs it shows the error when it's opened
+            pass
+        finally:
+            ready.set()
+
+    threading.Thread(target=load, name="warm-up", daemon=True).start()
+    return ready
+
+
+def app_page(module: str):
+    def run():
+        importlib.import_module(module).render()
+    return run
+
+
+# The title page is the default, kept out of the menu (the seal goes back to it). Older Streamlit versions can't hide
+# a page, so there it's listed at the top of the menu instead.
+hidden = {"visibility": "hidden"} if "visibility" in inspect.signature(st.Page).parameters else {}
+pages = {  # this run's own; nav.PAGES is shared by every session, so it may hold another session's by now
+    "welcome": st.Page(page_welcome.render, title="Simon Career Hub", icon=":material/home:", default=True, **hidden),
+    "jobs": st.Page(app_page("page_jobs"), title="Jobs of the Week", icon=":material/trending_up:", url_path="jobs"),
+    "international": st.Page(app_page("page_international"), title="International Hub", icon=":material/public:",
+                             url_path="international"),
+    "tracker": st.Page(app_page("page_tracker"), title="Application Tracker", icon=":material/inbox:",
+                       url_path="tracker"),
+    "copilot": st.Page(app_page("page_copilot"), title="Career Copilot", icon=":material/smart_toy:",
+                       url_path="copilot"),
+}
+nav.PAGES.update(pages)
+page = st.navigation({"": [pages["welcome"]],
+                      "Discover": [pages["jobs"], pages["international"]],
+                      "Your search": [pages["tracker"], pages["copilot"]]}, position="sidebar")
+
+if page is pages["welcome"]:
+    page.run()
+    warm_up()  # after the page, so the page shows first
+    st.stop()
+
+ready = warm_up()
+with st.spinner(f"Opening {page.title}…"):
+    load_app_pages()
+    if page is pages["jobs"] or page is pages["international"]:  # both open on the H-1B table
+        ready.wait(timeout=90)
+from app_data import workspace  # noqa: E402
+from companies import EMPLOYERS  # noqa: E402
 
 workspace()  # every session starts with its own demo inbox
-
-nav.PAGES.update({
-    "jobs": st.Page(page_jobs.render, title="Jobs of the Week", icon=":material/trending_up:", default=True),
-    "international": st.Page(page_international.render, title="International Hub", icon=":material/public:",
-                             url_path="international"),
-    "tracker": st.Page(page_tracker.render, title="Application Tracker", icon=":material/inbox:", url_path="tracker"),
-    "copilot": st.Page(page_copilot.render, title="Career Copilot", icon=":material/smart_toy:", url_path="copilot"),
-})
-page = st.navigation({"Discover": [nav.PAGES["jobs"], nav.PAGES["international"]],
-                      "Your search": [nav.PAGES["tracker"], nav.PAGES["copilot"]]}, position="sidebar")
 
 connected = st.session_state.get("inbox_mode") == "imap"
 inbox, inbox_detail = (("Connected", st.session_state.get("imap", {}).get("address", "your inbox")) if connected
