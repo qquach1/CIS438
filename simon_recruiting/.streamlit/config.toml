@@ -1,24 +1,71 @@
-# Simon Career Hub theme: University of Rochester blue and dandelion yellow on a cool white page.
+# Simon Career Hub theme, after the University of Rochester's brand (brand.rochester.edu): URochester Navy
+# and Dandelion Yellow, Inter for text and a serif for headings. There's a light and a dark theme; the app follows
+# the visitor's system setting, and they can switch under ⋮ → Settings. ui.py styles the custom banners and
+# cards to match whichever theme is active.
 # Streamlit reads this file from the app's own folder, locally and on Community Cloud.
 
-[theme]
-base = "light"
-primaryColor = "#1E40AF"
-backgroundColor = "#F5F7FB"
-secondaryBackgroundColor = "#E8EDF7"
-textColor = "#0F1B3D"
-linkColor = "#1D4ED8"
-borderColor = "#D6DEEE"
-codeBackgroundColor = "#EEF2FA"
-showWidgetBorder = true
-baseRadius = "0.7rem"
-buttonRadius = "0.6rem"
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-headingFont = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+[client]
+toolbarMode = "viewer"  # no Deploy button or developer menu items in the demo
 
-[theme.sidebar]
-backgroundColor = "#0B1F4D"
-secondaryBackgroundColor = "#13306F"
-textColor = "#E8EEFF"
-borderColor = "#24418A"
+# ------------------------------------------------------------------ shared by both themes
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
+# A serif for headings, like the brand's Ivy Presto (not on Google Fonts). Its name has no digits: Streamlit writes
+# font names into CSS unquoted, and a name like "Source Serif 4" makes the rule invalid.
+headingFont = "Newsreader:https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..800;1,6..72,400..800&display=swap"
+headingFontSizes = ["2.5rem", "2rem", "1.5rem", "1.25rem", "1.125rem", "1rem"]
+headingFontWeights = [700, 700, 600, 600, 600, 600]
+metricValueFontSize = "2rem"
+baseRadius = "0.25rem"  # the brand's crisp corners
+buttonRadius = "0.25rem"
+showWidgetBorder = true
+showSidebarBorder = false
+paddingTop = "1.25rem"
+
+# ------------------------------------------------------------------ light
+[theme.light]
+primaryColor = "#021BC3"  # Meliora Blue
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F4F9"
+textColor = "#16213D"
+linkColor = "#021BC3"
+borderColor = "#D9DFEA"
+codeBackgroundColor = "#F1F4F9"
+dataframeHeaderBackgroundColor = "#F1F4F9"
+blueColor = "#0066FD"
+yellowColor = "#FFC200"
+# Checked for color-blind separation and contrast on white: Arpeggio Azure, Connective Cornflower, a darker gold
+chartCategoricalColors = ["#0066FD", "#66A2FF", "#B98A00"]
+
+[theme.light.sidebar]
+primaryColor = "#FFD82B"
+backgroundColor = "#001E5F"  # URochester Navy
+secondaryBackgroundColor = "#0A2A73"
+textColor = "#EEF2FF"
 linkColor = "#FFD82B"
+borderColor = "#1C3A82"
+codeBackgroundColor = "#0A2A73"
+
+# ------------------------------------------------------------------ dark
+[theme.dark]
+primaryColor = "#0066FD"  # Arpeggio Azure: white text on it still reads
+backgroundColor = "#07112B"
+secondaryBackgroundColor = "#101D45"
+textColor = "#E8EDFA"
+linkColor = "#7DB0FF"
+borderColor = "#24345F"
+codeBackgroundColor = "#101D45"
+dataframeHeaderBackgroundColor = "#101D45"
+blueColor = "#5E9DFF"
+yellowColor = "#FFD82B"
+# The same hues stepped for the dark surface, checked against #07112B
+chartCategoricalColors = ["#5E9DFF", "#0060F0", "#C29200"]
+
+[theme.dark.sidebar]
+primaryColor = "#FFD82B"
+backgroundColor = "#001E5F"
+secondaryBackgroundColor = "#0A2A73"
+textColor = "#EEF2FF"
+linkColor = "#FFD82B"
+borderColor = "#1C3A82"
+codeBackgroundColor = "#0A2A73"

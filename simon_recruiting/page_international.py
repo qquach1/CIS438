@@ -11,7 +11,7 @@ from app_data import ai_visa_brief, federal_register, job_feed, visa_news
 from feed import this_week
 from news import TOPICS
 from sponsorship import LIKELY_TO_SPONSOR, RULED_OUT, rank
-from ui import ago, chip, esc, hero, short_location, show_chart, visa_label, visa_words
+from ui import ago, brief_header, chip, esc, hero, label, short_location, show_chart, visa_label, visa_words
 
 TIER_RANGES = {"Frequent sponsor": "100+", "Regular sponsor": "10-99", "Occasional sponsor": "1-9"}
 YEAR_AXIS = alt.Axis(labelAngle=0)
@@ -69,11 +69,12 @@ def visa_ai_brief(rules: list[dict], headlines: list[dict]):
     try:
         with st.spinner("Summarizing the latest rules and headlines…"):
             brief, sources = ai_visa_brief(rules, headlines)
-        st.html('<div class="sch-brief"><h4>✨ AI brief · what changed recently for international students</h4></div>')
-        st.markdown(brief.replace("$", r"\$"))
-        with st.expander("Sources for this brief", icon=":material/format_list_numbered:"):
-            st.markdown("\n".join(f"{i}. [{s['title']}]({s['url']}) · {s['label']}"
-                                  for i, s in enumerate(sources, 1)).replace("$", r"\$"))
+        with st.container(key="brief_visa"):
+            st.html(brief_header("What changed recently for international students"))
+            st.markdown(brief.replace("$", r"\$"))
+            with st.expander("Sources for this brief", icon=":material/format_list_numbered:"):
+                st.markdown("\n".join(f"{i}. [{s['title']}]({s['url']}) · {s['label']}"
+                                      for i, s in enumerate(sources, 1)).replace("$", r"\$"))
     except Exception as err:  # no API key or an API error: the rest of the page still works
         st.caption(f"AI brief unavailable ({type(err).__name__}).")
 
@@ -87,9 +88,9 @@ def whats_changing(rules: list[dict], headlines: list[dict]):
         st.caption("Federal Register documents from the past year on student work authorization and H-1Bs.")
         if not rules:
             st.info("The Federal Register didn't respond. Try again shortly.")
-        for rule in rules:
+        for i, rule in enumerate(rules):
             agencies = ", ".join(rule["agencies"][:2])
-            st.html(f'<div class="sch-rule">{chip(rule["type"], RULE_TONES.get(rule["type"], "gray"))}'
+            st.html(f'<div class="sch-rule" style="--i:{i}">{chip(rule["type"], RULE_TONES.get(rule["type"], "gray"))}'
                     f'{comments_note(rule)}<div style="margin-top:.35rem"><a href="{esc(rule["url"])}" '
                     f'target="_blank">{esc(rule["title"])}</a></div><div class="meta">{esc(rule["date"])} · '
                     f'{esc(agencies)}</div></div>')
@@ -103,7 +104,7 @@ def whats_changing(rules: list[dict], headlines: list[dict]):
             f'<div class="sch-news"><a href="{esc(h["link"])}" target="_blank">{esc(h["title"])}</a>'
             f'<div class="meta">{esc(h["source"])} · {ago(h["published"])} · {" · ".join(map(esc, h["topics"]))}'
             f'</div></div>' for h in shown[:25])
-        st.html(f'<div style="max-height: 760px; overflow-y: auto; padding-right: .4rem">{items}</div>')
+        st.html(f'<div class="sch-scroll">{items}</div>')
     return brief_slot
 
 
@@ -121,8 +122,7 @@ def sponsor_lookup():
     total = profile["total_approvals_latest"]
     tier = h1b.sponsor_tier(total)
     st.html(chip(tier, "green" if total >= 10 else "gray")
-            + f'<span style="margin-left:.2rem; font-size:.8rem; color:#4B587C">'
-              f'{TIER_RANGES.get(tier, "No")} H-1B approvals in FY{h1b.LATEST_YEAR}</span>')
+            + f'<span class="sch-note">{TIER_RANGES.get(tier, "No")} H-1B approvals in FY{h1b.LATEST_YEAR}</span>')
     short_year = str(h1b.LATEST_YEAR)[2:]
     columns = st.columns(3)
     columns[0].metric(f"New H-1Bs FY{short_year}", f"{profile['initial_approvals_latest']:,}",
@@ -137,13 +137,14 @@ def sponsor_lookup():
     long["kind"] = long["kind"].map({"initial_approvals": "Initial (new hires)",
                                      "continuing_approvals": "Continuing (extensions)"})
     long["year"] = "FY" + long["fiscal_year"].astype(str)
-    show_chart(alt.Chart(long).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+    show_chart(alt.Chart(long).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)  # theme colors
                .encode(x=alt.X("year:N", title=None, axis=YEAR_AXIS),
                        y=alt.Y("approvals:Q", title="H-1B approvals"),
                        color=alt.Color("kind:N", legend=alt.Legend(orient="bottom", title=None),
-                                       scale=alt.Scale(domain=["Initial (new hires)", "Continuing (extensions)"],
-                                                       range=["#1E40AF", "#A5B4D6"])),
-                       xOffset="kind:N", tooltip=["year", "kind", "approvals"])
+                                       scale=alt.Scale(domain=["Initial (new hires)", "Continuing (extensions)"])),
+                       xOffset=alt.XOffset("kind:N", scale=alt.Scale(paddingInner=.08)),
+                       tooltip=[alt.Tooltip("year:N", title="Fiscal year"), alt.Tooltip("kind:N", title="Kind"),
+                                alt.Tooltip("approvals:Q", title="Approvals", format=",")])
                .properties(height=260))
     st.caption(f"USCIS names counted: {', '.join(profile['uscis_names'])}. {profile['industry']}, "
                f"headquartered in {profile['headquarters']}. Fiscal years run October to September.")
@@ -180,18 +181,20 @@ def national_charts():
     trend = h1b.national_trend()
     trend["year"] = "FY" + trend["fiscal_year"].astype(str)
     left, right = st.columns(2)
-    with left:
-        st.caption("**New H-1B approvals, all employers**")
-        show_chart(alt.Chart(trend).mark_bar(color="#1E40AF", cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+    with left:  # the charts take the theme's chart colors
+        st.html(label("New H-1B approvals, all employers"))
+        show_chart(alt.Chart(trend).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
                    .encode(x=alt.X("year:N", title=None, axis=YEAR_AXIS), y=alt.Y("initial_approvals:Q", title=None),
-                           tooltip=["year", alt.Tooltip("initial_approvals:Q", format=",")])
+                           tooltip=[alt.Tooltip("year:N", title="Fiscal year"),
+                                    alt.Tooltip("initial_approvals:Q", title="New H-1B approvals", format=",")])
                    .properties(height=220))
     with right:
-        st.caption("**Share of new H-1B petitions denied**")
-        show_chart(alt.Chart(trend).mark_line(point=True, color="#DC2626")
+        st.html(label("Share of new H-1B petitions denied"))
+        show_chart(alt.Chart(trend).mark_line(point=alt.OverlayMarkDef(filled=True, size=70), strokeWidth=2)
                    .encode(x=alt.X("year:N", title=None, axis=YEAR_AXIS),
                            y=alt.Y("initial_denial_rate:Q", title=None, axis=alt.Axis(format="%")),
-                           tooltip=["year", alt.Tooltip("initial_denial_rate:Q", format=".1%")])
+                           tooltip=[alt.Tooltip("year:N", title="Fiscal year"),
+                                    alt.Tooltip("initial_denial_rate:Q", title="Denied", format=".1%")])
                    .properties(height=220))
     wide = (h1b.industry_trend(MBA_INDUSTRIES)
             .pivot(index="industry", columns="fiscal_year", values="initial_approvals").fillna(0))
@@ -200,16 +203,20 @@ def national_charts():
                                 "change": (wide[last] / wide[first].where(wide[first] > 0) - 1).to_numpy()})
     by_industry["label"] = [f"{n:,}  ({c:+.0%} vs FY{first})" for n, c in
                             zip(by_industry["approvals"], by_industry["change"])]
-    st.caption(f"**New H-1B approvals in MBA-heavy industries, FY{last}**: professional and technical services "
-               "include consulting and IT services firms")
+    st.html(label(f"New H-1B approvals in MBA-heavy industries, FY{last}"))
+    st.caption("Professional and technical services include consulting and IT services firms.")
+    order = by_industry.sort_values("approvals", ascending=False)["industry"].tolist()
     base = alt.Chart(by_industry).encode(
-        y=alt.Y("industry:N", sort="-x", title=None, axis=alt.Axis(labelLimit=280)),
+        y=alt.Y("industry:N", sort=order, title=None,
+                axis=alt.Axis(labelLimit=280, ticks=False, domain=False, labelPadding=6)),
         x=alt.X("approvals:Q", title=None, axis=None,
                 scale=alt.Scale(domain=[0, int(by_industry["approvals"].max() * 1.45) or 1])),
-        tooltip=["industry", alt.Tooltip("approvals:Q", format=",", title=f"New H-1Bs FY{last}"),
+        tooltip=[alt.Tooltip("industry:N", title="Industry"),
+                 alt.Tooltip("approvals:Q", format=",", title=f"New H-1Bs FY{last}"),
                  alt.Tooltip("change:Q", format="+.0%", title=f"Change since FY{first}")])
-    show_chart((base.mark_bar(color="#1E40AF", cornerRadiusEnd=3)
-                + base.mark_text(align="left", dx=5, color="#334155", fontSize=12).encode(text="label:N"))
+    # ui.CSS recolors chart text for the theme; this gray is the fallback, readable on light and dark
+    show_chart((base.mark_bar(cornerRadiusEnd=4)
+                + base.mark_text(align="left", dx=5, color="#808495", fontSize=12).encode(text="label:N"))
                .properties(height=250))
 
 
@@ -272,11 +279,11 @@ def basics():
     st.caption("The long-standing basics in one place. Several of these rules and fees are being changed or "
                "challenged in court in 2026 (see **What's changing**), so confirm the current rules with your DSO "
                "before you act.")
-    cards = "".join(f'<div class="sch-card"><div class="co">{esc(name)}</div><div class="ti">{esc(short)}</div>'
-                    f'<div class="meta" style="margin-bottom:.4rem">{esc(what)}</div>'
+    cards = "".join(f'<div class="sch-card" style="--i:{i}"><div class="co">{esc(name)}</div>'
+                    f'<div class="ti">{esc(short)}</div><div class="meta" style="margin-bottom:.4rem">{esc(what)}</div>'
                     f'<div class="meta"><b>How:</b> {esc(how)}</div>'
                     f'<div class="meta" style="margin-top:.4rem"><b>Watch for:</b> {esc(watch)}</div></div>'
-                    for short, name, what, how, watch in BASICS)
+                    for i, (short, name, what, how, watch) in enumerate(BASICS))
     st.html(f'<div class="sch-grid four">{cards}</div>')
     st.markdown("**Official sources**\n" + "\n".join(f"- [{label}]({url})" for label, url in OFFICIAL_LINKS))
 
@@ -296,7 +303,8 @@ def render():
     st.caption("General information, not legal advice. For decisions about your own status, talk to the "
                "[International Services Office](https://iso.rochester.edu/) or an immigration attorney.")
 
-    tabs = st.tabs(["📰 What's changing", "🏢 Who sponsors H-1Bs", "🎯 Sponsor-friendly jobs", "📘 CPT · OPT · H-1B basics"])
+    tabs = st.tabs([":material/newspaper: What's changing", ":material/domain: Who sponsors H-1Bs",
+                    ":material/verified: Sponsor-friendly jobs", ":material/menu_book: CPT · OPT · H-1B basics"])
     with tabs[0]:
         brief_slot = whats_changing(rules, headlines)
     with tabs[1]:

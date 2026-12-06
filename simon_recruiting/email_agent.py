@@ -138,10 +138,11 @@ def graph_dot() -> str:
     """The router as a Graphviz diagram for the app's 'How it works' panel."""
     return """digraph {
   rankdir=LR; bgcolor="transparent"; node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
-  color="#0B2265", fillcolor="#EEF2FB", fontcolor="#0B2265"]; edge [color="#5B6B8C", fontname="Helvetica", fontsize=9];
-  inbox [label="📬 New email", fillcolor="#FFD82B", color="#C9A800"];
+  color="#001E5F", fillcolor="#EDF2FF", fontcolor="#001E5F"];
+  edge [color="#697691", fontcolor="#697691", fontname="Helvetica", fontsize=9];
+  inbox [label="📬 New email", fillcolor="#FFD82B", color="#E0B800"];
   prefilter [label="Keyword\\npre-filter"];
-  router [label="🧭 Router LLM\\n(structured output)", fillcolor="#0B2265", fontcolor="white"];
+  router [label="🧭 Router LLM\\n(structured output)", fillcolor="#001E5F", fontcolor="white"];
   new_application [label="New application\\nextractor"];
   status_update [label="Status update\\nextractor"];
   ignore [label="Ignore"];

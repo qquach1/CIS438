@@ -10,7 +10,7 @@ from config import endpoint_host
 from copilot import MODES, Copilot, shorten
 from ui import escape_dollars, hero, supported
 
-AVATARS = {"assistant": "🎓", "user": "🧑‍💼"}
+AVATARS = {"assistant": ":material/auto_awesome:", "user": ":material/person:"}
 AGENT_NAMES = {"career_copilot": "Supervisor", "router_agent": "Router", "jobs_agent": "Jobs agent",
                "visa_agent": "Visa & sponsorship agent", "tracker_agent": "Tracker agent"}
 TOOL_PROGRESS = {"search_jobs": "Searching the jobs feed…", "job_market_summary": "Summarizing the job market…",
@@ -29,9 +29,9 @@ EXAMPLES = [
 def architecture_dot() -> str:
     return """digraph {
   rankdir=TB; bgcolor="transparent"; node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10,
-  color="#0B1F4D", fillcolor="#EEF2FB", fontcolor="#0B1F4D"]; edge [color="#5B6B8C"];
-  user [label="🧑‍💼 Student", fillcolor="#FFD82B", color="#C9A800"];
-  sup [label="Supervisor LLM\\n(or Router)", fillcolor="#0B1F4D", fontcolor="white"];
+  color="#001E5F", fillcolor="#EDF2FF", fontcolor="#001E5F"]; edge [color="#697691"];
+  user [label="🧑‍💼 Student", fillcolor="#FFD82B", color="#E0B800"];
+  sup [label="Supervisor LLM\\n(or Router)", fillcolor="#001E5F", fontcolor="white"];
   jobs [label="Jobs agent"]; visa [label="Visa agent"]; trk [label="Tracker agent"];
   t1 [label="search_jobs\\njob_market_summary", shape=note, fillcolor="white"];
   t2 [label="h1b_sponsor_history\\ntop_h1b_sponsors\\nvisa_updates", shape=note, fillcolor="white"];
