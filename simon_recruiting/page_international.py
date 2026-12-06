@@ -11,7 +11,8 @@ from app_data import ai_visa_brief, federal_register, job_feed, visa_news
 from feed import this_week
 from news import TOPICS
 from sponsorship import LIKELY_TO_SPONSOR, RULED_OUT, rank
-from ui import ago, brief_header, chip, esc, hero, label, short_location, show_chart, visa_label, visa_words
+from ui import (ago, brief_header, callout, chip, esc, kpis, label, page_header, short_location, show_chart, visa_label,
+                visa_words)
 
 TIER_RANGES = {"Frequent sponsor": "100+", "Regular sponsor": "10-99", "Occasional sponsor": "1-9"}
 YEAR_AXIS = alt.Axis(labelAngle=0)
@@ -82,24 +83,23 @@ def visa_ai_brief(rules: list[dict], headlines: list[dict]):
 def whats_changing(rules: list[dict], headlines: list[dict]):
     """The official rules and the news. Returns the empty spot at the top where the AI brief goes."""
     brief_slot = st.container()
-    left, right = st.columns([1, 1.15], gap="large")
-    with left:
-        st.subheader("Official rules and notices", anchor=False)
-        st.caption("Federal Register documents from the past year on student work authorization and H-1Bs.")
+    left, right = st.container(key="rowchanging").columns([1, 1.15], gap="medium")
+    with left, st.container(border=True, key="card-rules"):
+        st.html(label("Official rules and notices", "gavel",
+                      "Federal Register documents from the past year on student work authorization and H-1Bs"))
         if not rules:
             st.info("The Federal Register didn't respond. Try again shortly.")
-        for i, rule in enumerate(rules):
-            agencies = ", ".join(rule["agencies"][:2])
-            st.html(f'<div class="sch-rule" style="--i:{i}">{chip(rule["type"], RULE_TONES.get(rule["type"], "gray"))}'
-                    f'{comments_note(rule)}<div style="margin-top:.35rem"><a href="{esc(rule["url"])}" '
-                    f'target="_blank">{esc(rule["title"])}</a></div><div class="meta">{esc(rule["date"])} · '
-                    f'{esc(agencies)}</div></div>')
-    with right:
-        st.subheader("In the news", anchor=False)
+        st.html('<div class="sch-scroll">' + "".join(
+            f'<div class="sch-rule" style="--i:{i}">{chip(rule["type"], RULE_TONES.get(rule["type"], "gray"))}'
+            f'{comments_note(rule)}<div style="margin-top:.35rem"><a href="{esc(rule["url"])}" '
+            f'target="_blank">{esc(rule["title"])}</a></div><div class="meta">{esc(rule["date"])} · '
+            f'{esc(", ".join(rule["agencies"][:2]))}</div></div>' for i, rule in enumerate(rules)) + "</div>")
+    with right, st.container(border=True, key="card-news"):
+        st.html(label("In the news", "newspaper", "Headlines from the past 30 days, via Google News"))
         topics = st.pills("Topics", list(TOPICS), selection_mode="multi", label_visibility="collapsed",
                           key="news_topics")
         shown = [h for h in headlines if not topics or set(topics) & set(h["topics"])]
-        st.caption(f"{len(shown)} headlines from the past 30 days, via Google News.")
+        st.caption(f"{len(shown)} headlines" + (" on these topics." if topics else "."))
         items = "".join(
             f'<div class="sch-news"><a href="{esc(h["link"])}" target="_blank">{esc(h["title"])}</a>'
             f'<div class="meta">{esc(h["source"])} · {ago(h["published"])} · {" · ".join(map(esc, h["topics"]))}'
@@ -109,7 +109,7 @@ def whats_changing(rules: list[dict], headlines: list[dict]):
 
 
 def sponsor_lookup():
-    st.subheader("Look up an employer", anchor=False)
+    st.html(label("Look up an employer", "search", "Its H-1B approvals by fiscal year, from USCIS"))
     name = st.text_input("Employer", value="DoorDash", placeholder="e.g. McKinsey, Amazon, Wegmans",
                          label_visibility="collapsed")
     if not name.strip():
@@ -125,9 +125,9 @@ def sponsor_lookup():
             + f'<span class="sch-note">{TIER_RANGES.get(tier, "No")} H-1B approvals in FY{h1b.LATEST_YEAR}</span>')
     short_year = str(h1b.LATEST_YEAR)[2:]
     columns = st.columns(3)
-    columns[0].metric(f"New H-1Bs FY{short_year}", f"{profile['initial_approvals_latest']:,}",
+    columns[0].metric(f"New in FY{short_year}", f"{profile['initial_approvals_latest']:,}",
                       help="Initial approvals: new H-1B petitions, such as hires coming off OPT")
-    columns[1].metric(f"All H-1Bs FY{short_year}", f"{total:,}",
+    columns[1].metric(f"All in FY{short_year}", f"{total:,}",
                       help="Initial approvals plus continuing ones (extensions for current employees)")
     rate = profile["initial_approval_rate_latest"]
     columns[2].metric("Approval rate", "–" if rate is None else f"{rate:.0%}",
@@ -157,7 +157,7 @@ def pretty_employer(name: str) -> str:
 
 
 def sponsor_rankings():
-    st.subheader("Top sponsors of new H-1Bs", anchor=False)
+    st.html(label("Top sponsors of new H-1Bs", "leaderboard", f"Initial approvals in FY{h1b.LATEST_YEAR}"))
     left, right = st.columns(2)
     industry = left.selectbox("Industry", ["All industries", *MBA_INDUSTRIES])
     state = right.selectbox("State", ["All states", "NY", "CA", "WA", "MA", "IL", "TX", "NJ", "PA", "GA", "DC"])
@@ -180,22 +180,24 @@ def sponsor_rankings():
 def national_charts():
     trend = h1b.national_trend()
     trend["year"] = "FY" + trend["fiscal_year"].astype(str)
-    left, right = st.columns(2)
-    with left:  # the charts take the theme's chart colors
-        st.html(label("New H-1B approvals, all employers"))
-        show_chart(alt.Chart(trend).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
-                   .encode(x=alt.X("year:N", title=None, axis=YEAR_AXIS), y=alt.Y("initial_approvals:Q", title=None),
-                           tooltip=[alt.Tooltip("year:N", title="Fiscal year"),
-                                    alt.Tooltip("initial_approvals:Q", title="New H-1B approvals", format=",")])
-                   .properties(height=220))
-    with right:
-        st.html(label("Share of new H-1B petitions denied"))
-        show_chart(alt.Chart(trend).mark_line(point=alt.OverlayMarkDef(filled=True, size=70), strokeWidth=2)
-                   .encode(x=alt.X("year:N", title=None, axis=YEAR_AXIS),
-                           y=alt.Y("initial_denial_rate:Q", title=None, axis=alt.Axis(format="%")),
-                           tooltip=[alt.Tooltip("year:N", title="Fiscal year"),
-                                    alt.Tooltip("initial_denial_rate:Q", title="Denied", format=".1%")])
-                   .properties(height=220))
+    with st.container(key="rownational"):
+        left, right = st.columns(2)
+        with left, st.container(border=True, key="card-national"):  # the charts take the theme's chart colors
+            st.html(label("New H-1B approvals, all employers", "bar_chart", "Initial approvals: new hires"))
+            show_chart(alt.Chart(trend).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                       .encode(x=alt.X("year:N", title=None, axis=YEAR_AXIS),
+                               y=alt.Y("initial_approvals:Q", title=None),
+                               tooltip=[alt.Tooltip("year:N", title="Fiscal year"),
+                                        alt.Tooltip("initial_approvals:Q", title="New H-1B approvals", format=",")])
+                       .properties(height=220))
+        with right, st.container(border=True, key="card-denials"):
+            st.html(label("Share of new H-1B petitions denied", "trending_down", "All employers, by fiscal year"))
+            show_chart(alt.Chart(trend).mark_line(point=alt.OverlayMarkDef(filled=True, size=70), strokeWidth=2)
+                       .encode(x=alt.X("year:N", title=None, axis=YEAR_AXIS),
+                               y=alt.Y("initial_denial_rate:Q", title=None, axis=alt.Axis(format="%")),
+                               tooltip=[alt.Tooltip("year:N", title="Fiscal year"),
+                                        alt.Tooltip("initial_denial_rate:Q", title="Denied", format=".1%")])
+                       .properties(height=220))
     wide = (h1b.industry_trend(MBA_INDUSTRIES)
             .pivot(index="industry", columns="fiscal_year", values="initial_approvals").fillna(0))
     first, last = wide.columns.min(), wide.columns.max()
@@ -203,8 +205,6 @@ def national_charts():
                                 "change": (wide[last] / wide[first].where(wide[first] > 0) - 1).to_numpy()})
     by_industry["label"] = [f"{n:,}  ({c:+.0%} vs FY{first})" for n, c in
                             zip(by_industry["approvals"], by_industry["change"])]
-    st.html(label(f"New H-1B approvals in MBA-heavy industries, FY{last}"))
-    st.caption("Professional and technical services include consulting and IT services firms.")
     order = by_industry.sort_values("approvals", ascending=False)["industry"].tolist()
     base = alt.Chart(by_industry).encode(
         y=alt.Y("industry:N", sort=order, title=None,
@@ -214,10 +214,13 @@ def national_charts():
         tooltip=[alt.Tooltip("industry:N", title="Industry"),
                  alt.Tooltip("approvals:Q", format=",", title=f"New H-1Bs FY{last}"),
                  alt.Tooltip("change:Q", format="+.0%", title=f"Change since FY{first}")])
-    # ui.CSS recolors chart text for the theme; this gray is the fallback, readable on light and dark
-    show_chart((base.mark_bar(cornerRadiusEnd=4)
-                + base.mark_text(align="left", dx=5, color="#808495", fontSize=12).encode(text="label:N"))
-               .properties(height=250))
+    with st.container(border=True, key="card-industries"):
+        st.html(label(f"New H-1B approvals in MBA-heavy industries, FY{last}", "factory",
+                      "Professional and technical services include consulting and IT services firms."))
+        # ui.CSS recolors chart text for the theme; this gray is the fallback, readable on light and dark
+        show_chart((base.mark_bar(cornerRadiusEnd=4)
+                    + base.mark_text(align="left", dx=5, color="#808495", fontSize=12).encode(text="label:N"))
+                   .properties(height=250))
 
 
 def with_visa_columns(frame: pd.DataFrame) -> pd.DataFrame:
@@ -228,12 +231,12 @@ def with_visa_columns(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 VISA_COLUMNS = {
-    "title": st.column_config.TextColumn("Role", width="large"),
-    "company": st.column_config.TextColumn("Company", width="small"),
-    "url": st.column_config.LinkColumn("Posting", display_text="Open ↗", width="small"),
-    "sponsorship": st.column_config.TextColumn("Sponsorship", width="medium"),
-    "posted_on": st.column_config.TextColumn("Posted", width="small"),
-    "salary": st.column_config.TextColumn("Pay", width="small"),
+    "title": st.column_config.TextColumn("Role", width=300),
+    "company": st.column_config.TextColumn("Company", width=112),
+    "url": st.column_config.LinkColumn("Posting", display_text="Open ↗", width=70),
+    "sponsorship": st.column_config.TextColumn("Sponsorship", width=190),
+    "posted_on": st.column_config.TextColumn("Posted", width=80),
+    "salary": st.column_config.TextColumn("Pay", width=116),
     "place": st.column_config.TextColumn("Location", width="medium"),
     "said": st.column_config.TextColumn("What the posting says about visas", width="large")}
 
@@ -253,16 +256,18 @@ def sponsor_friendly_jobs():
     by_company = (friendly.groupby("company").agg(roles=("id", "count"), new_h1bs=("h1b_initial", "first"))
                   .sort_values("new_h1bs", ascending=False).reset_index())
     left, right = st.columns([1, 1.9], gap="medium")
-    with left:
+    with left, st.container(border=True, key="card-friendly-employers"):
+        st.html(label("By employer", "domain", f"{len(by_company):,} employers, most new H-1Bs first"))
         st.dataframe(by_company, hide_index=True, width="stretch", height=460,
                      column_config={
-                         "company": st.column_config.TextColumn("Employer", width="small"),
-                         "roles": st.column_config.NumberColumn("Roles", width="small"),
+                         "company": st.column_config.TextColumn("Employer", width=108),
+                         "roles": st.column_config.NumberColumn("Roles", width=58),
                          "new_h1bs": st.column_config.ProgressColumn(
-                             "New H-1Bs FY22", format="%d", min_value=0, width="medium",
+                             "New H-1Bs FY22", format="%d", min_value=0, width=150,
                              help="Initial H-1B approvals (new hires) in FY2022",
                              max_value=int(by_company["new_h1bs"].max() or 1))})
-    with right:
+    with right, st.container(border=True, key="card-friendly-roles"):
+        st.html(label("Roles", "work", "Says it sponsors first, then the employers with the most new H-1Bs"))
         st.dataframe(with_visa_columns(friendly)[["title", "company", "url", "sponsorship", "posted_on", "salary",
                                                   "place", "said"]],
                      hide_index=True, width="stretch", height=460, column_config=VISA_COLUMNS)
@@ -279,13 +284,16 @@ def basics():
     st.caption("The long-standing basics in one place. Several of these rules and fees are being changed or "
                "challenged in court in 2026 (see **What's changing**), so confirm the current rules with your DSO "
                "before you act.")
-    cards = "".join(f'<div class="sch-card" style="--i:{i}"><div class="co">{esc(name)}</div>'
-                    f'<div class="ti">{esc(short)}</div><div class="meta" style="margin-bottom:.4rem">{esc(what)}</div>'
+    tones = ["blue", "green", "violet", "amber"]
+    cards = "".join(f'<div class="sch-card" style="--i:{i}"><span class="tile t-{tones[i % len(tones)]}">'
+                    f'{esc(short)}</span><div class="ti">{esc(name)}</div><div class="meta">{esc(what)}</div>'
                     f'<div class="meta"><b>How:</b> {esc(how)}</div>'
-                    f'<div class="meta" style="margin-top:.4rem"><b>Watch for:</b> {esc(watch)}</div></div>'
+                    f'<div class="meta"><b>Watch for:</b> {esc(watch)}</div></div>'
                     for i, (short, name, what, how, watch) in enumerate(BASICS))
     st.html(f'<div class="sch-grid four">{cards}</div>')
-    st.markdown("**Official sources**\n" + "\n".join(f"- [{label}]({url})" for label, url in OFFICIAL_LINKS))
+    with st.container(border=True, key="card-sources"):
+        st.html(label("Official sources", "link", "Where these rules are published"))
+        st.markdown("\n".join(f"- [{name}]({url})" for name, url in OFFICIAL_LINKS))
 
 
 def render():
@@ -293,27 +301,29 @@ def render():
     recent = this_week(jobs, 14)
     rules, headlines = federal_register(), visa_news()
     open_comments = sum(1 for r in rules if r.get("comments_close") and date.fromisoformat(r["comments_close"]) >= date.today())
-    st.html(hero("International Hub", "Sponsorship, OPT and CPT, in one place",
-                 "What's changing for F-1 students, which employers sponsor H-1B visas (from USCIS's own records), "
-                 "and open MBA roles likely to sponsor, checked against what each posting says.",
-                 [("official updates this year", f"{len(rules)}"),
-                  ("open for public comment", f"{open_comments}"),
-                  ("roles likely to sponsor (14 days)", f"{int(recent['visa'].isin(LIKELY_TO_SPONSOR).sum()):,}"),
-                  ("employers in USCIS data", f"{h1b.load()['key'].nunique():,}")]))
-    st.caption("General information, not legal advice. For decisions about your own status, talk to the "
-               "[International Services Office](https://iso.rochester.edu/) or an immigration attorney.")
+    st.html(page_header("International Hub", "What's changing for F-1 students, which employers sponsor H-1B visas "
+                        "(from USCIS's own records), and open MBA roles likely to sponsor."))
+    st.html(kpis([
+        ("gavel", "navy", f"{len(rules)}", "Official updates this year", "Federal Register rules and notices"),
+        ("campaign", "amber", f"{open_comments}", "Open for public comment", "you can still weigh in"),
+        ("verified", "green", f"{int(recent['visa'].isin(LIKELY_TO_SPONSOR).sum()):,}", "Roles likely to sponsor",
+         "MBA roles from the last 14 days"),
+        ("domain", "blue", f"{h1b.load()['key'].nunique():,}", "Employers in USCIS data",
+         "H-1B records, FY2019–FY2022")]))
+    st.html(callout("General information, not legal advice. For decisions about your own status, talk to an "
+                    "immigration attorney or the", "International Services Office", "https://iso.rochester.edu/"))
 
     tabs = st.tabs([":material/newspaper: What's changing", ":material/domain: Who sponsors H-1Bs",
                     ":material/verified: Sponsor-friendly jobs", ":material/menu_book: CPT · OPT · H-1B basics"])
     with tabs[0]:
         brief_slot = whats_changing(rules, headlines)
     with tabs[1]:
-        left, right = st.columns([1.15, 1], gap="large")
-        with left:
-            sponsor_lookup()
-        with right:
-            sponsor_rankings()
-        st.divider()
+        with st.container(key="rowsponsors"):
+            left, right = st.columns([1.15, 1], gap="medium")
+            with left, st.container(border=True, key="card-lookup"):
+                sponsor_lookup()
+            with right, st.container(border=True, key="card-rankings"):
+                sponsor_rankings()
         national_charts()
         st.caption("Source: USCIS H-1B Employer Data Hub, FY2019-FY2022, the latest complete years USCIS publishes "
                    "as downloadable files (its FY2023 file covers only part of that year). Approvals and denials are "

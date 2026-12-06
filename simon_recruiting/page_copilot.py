@@ -8,7 +8,7 @@ import streamlit as st
 from app_data import ensure_demo_synced, federal_register, job_feed, tracker, visa_news, workspace
 from config import endpoint_host
 from copilot import MODES, Copilot, shorten
-from ui import escape_dollars, hero, supported
+from ui import escape_dollars, page_header, supported
 
 AVATARS = {"assistant": ":material/auto_awesome:", "user": ":material/person:"}
 AGENT_NAMES = {"career_copilot": "Supervisor", "router_agent": "Router", "jobs_agent": "Jobs agent",
@@ -24,6 +24,7 @@ EXAMPLES = [
     "Does DoorDash sponsor H-1B visas, and have I applied there? Where does it stand?",
     "Which of my applications need a follow-up? Draft one for the oldest.",
 ]
+EXAMPLE_ICONS = [":material/work:", ":material/school:", ":material/domain:", ":material/edit_note:"]
 
 
 def architecture_dot() -> str:
@@ -94,17 +95,19 @@ def render_step(step, answer: str = ""):
 def render():
     if "chat_thread" not in st.session_state:
         new_conversation()
-    st.html(hero("Career Copilot", "Ask anything about your search",
-                 "Three AI agents (jobs, visas and sponsorship, and your tracker) coordinated by a LangGraph supervisor "
-                 "or router, working from the same live data as the dashboards."))
+    st.html(page_header("Career Copilot", "Ask anything about your search. Three AI agents (jobs, visas and "
+                        "sponsorship, and your tracker) work from the same live data as the dashboards, coordinated "
+                        "by a LangGraph supervisor or router.", "3 agents ready", "blue", "smart_toy"))
 
-    controls = st.columns([2.2, 1.3, 1.2])
-    mode = controls[0].radio("How the agents work together", MODES, format_func=str.title, horizontal=True,
-                             key="copilot_mode", on_change=new_conversation,
-                             captions=["A supervisor consults one or more agents, then answers.",
-                                       "A router sends each question to exactly one agent."])
-    show_steps = controls[1].toggle("Show agent steps", value=True)
-    controls[2].button("New conversation", icon=":material/add_comment:", on_click=new_conversation, width="stretch")
+    with st.container(border=True, key="card-controls"):
+        controls = st.columns([2.2, 1.3, 1.2], vertical_alignment="center")
+        mode = controls[0].radio("How the agents work together", MODES, format_func=str.title, horizontal=True,
+                                 key="copilot_mode", on_change=new_conversation,
+                                 captions=["A supervisor consults one or more agents, then answers.",
+                                           "A router sends each question to exactly one agent."])
+        show_steps = controls[1].toggle("Show agent steps", value=True)
+        controls[2].button("New conversation", icon=":material/add_comment:", on_click=new_conversation,
+                           width="stretch")
     with st.expander("How the Copilot works", icon=":material/account_tree:"):
         left, right = st.columns([1, 1.2], gap="large")
         left.graphviz_chart(architecture_dot())
@@ -124,8 +127,8 @@ def render():
                     "with CPT, OPT and H-1B, and work with your tracked applications. Try one of these:")
         columns = st.columns(2)
         for i, example in enumerate(EXAMPLES):
-            columns[i % 2].button(example, key=f"example-{i}", on_click=queue_question, args=(example,),
-                                  width="stretch", **supported(st.button, wrap=True))
+            columns[i % 2].button(example, key=f"example-{i}", icon=EXAMPLE_ICONS[i], on_click=queue_question,
+                                  args=(example,), width="stretch", **supported(st.button, wrap=True))
 
     for entry in st.session_state.chat_history:
         with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):

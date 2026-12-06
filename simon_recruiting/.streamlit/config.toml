@@ -1,7 +1,8 @@
-# Simon Career Hub theme, after the University of Rochester's brand (brand.rochester.edu): URochester Navy
-# and Dandelion Yellow, Inter for text and a serif for headings. There's a light and a dark theme; the app follows
-# the visitor's system setting, and they can switch under ⋮ → Settings. ui.py styles the custom banners and
-# cards to match whichever theme is active.
+# Simon Career Hub theme: a SaaS dashboard layout (modeled on Lovable's "Hybrid Desk Booking" template: a light
+# sidebar, a white canvas, bordered cards and stat tiles) in the University of Rochester's colors: URochester Navy,
+# Dandelion Yellow for calls to action and Meliora Blue for interaction. There's a light and a dark theme; the app
+# follows the visitor's system setting, and they can switch under ⋮ → Settings. ui.py styles the custom cards to
+# match whichever theme is active.
 # Streamlit reads this file from the app's own folder, locally and on Community Cloud.
 
 [client]
@@ -9,63 +10,63 @@ toolbarMode = "viewer"  # no Deploy button or developer menu items in the demo
 
 # ------------------------------------------------------------------ shared by both themes
 [theme]
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
-# A serif for headings, like the brand's Ivy Presto (not on Google Fonts). Its name has no digits: Streamlit writes
-# font names into CSS unquoted, and a name like "Source Serif 4" makes the rule invalid.
-headingFont = "Newsreader:https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..800;1,6..72,400..800&display=swap"
-headingFontSizes = ["2.5rem", "2rem", "1.5rem", "1.25rem", "1.125rem", "1rem"]
-headingFontWeights = [700, 700, 600, 600, 600, 600]
-metricValueFontSize = "2rem"
-baseRadius = "0.25rem"  # the brand's crisp corners
-buttonRadius = "0.25rem"
+# DM Sans, as in the template. Streamlit writes font names into CSS unquoted, so a name must not contain digits
+# (a name like "Source Serif 4" makes the rule invalid).
+font = "DM Sans:https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap"
+headingFont = "DM Sans:https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap"
+headingFontSizes = ["1.75rem", "1.5rem", "1.15rem", "1.05rem", "1rem", "0.9rem"]
+headingFontWeights = [700, 700, 700, 650, 600, 600]
+metricValueFontSize = "1.6rem"
+baseRadius = "0.5rem"
+buttonRadius = "0.5rem"
 showWidgetBorder = true
-showSidebarBorder = false
-paddingTop = "1.25rem"
+showSidebarBorder = true
+paddingTop = "0rem"
 
 # ------------------------------------------------------------------ light
 [theme.light]
 primaryColor = "#021BC3"  # Meliora Blue
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F4F9"
-textColor = "#16213D"
+secondaryBackgroundColor = "#F5F7FB"
+textColor = "#1A2236"
 linkColor = "#021BC3"
-borderColor = "#D9DFEA"
-codeBackgroundColor = "#F1F4F9"
-dataframeHeaderBackgroundColor = "#F1F4F9"
+borderColor = "#E3E8F0"
+codeBackgroundColor = "#F5F7FB"
+dataframeHeaderBackgroundColor = "#F8FAFC"
 blueColor = "#0066FD"
 yellowColor = "#FFC200"
 # Checked for color-blind separation and contrast on white: Arpeggio Azure, Connective Cornflower, a darker gold
 chartCategoricalColors = ["#0066FD", "#66A2FF", "#B98A00"]
 
 [theme.light.sidebar]
-primaryColor = "#FFD82B"
-backgroundColor = "#001E5F"  # URochester Navy
-secondaryBackgroundColor = "#0A2A73"
-textColor = "#EEF2FF"
-linkColor = "#FFD82B"
-borderColor = "#1C3A82"
-codeBackgroundColor = "#0A2A73"
+primaryColor = "#021BC3"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2F7"
+textColor = "#1F2A44"
+linkColor = "#021BC3"
+borderColor = "#E3E8F0"
+codeBackgroundColor = "#EEF2F7"
 
 # ------------------------------------------------------------------ dark
 [theme.dark]
 primaryColor = "#0066FD"  # Arpeggio Azure: white text on it still reads
-backgroundColor = "#07112B"
-secondaryBackgroundColor = "#101D45"
-textColor = "#E8EDFA"
+backgroundColor = "#0B1120"
+secondaryBackgroundColor = "#121A2E"
+textColor = "#E6EAF2"
 linkColor = "#7DB0FF"
-borderColor = "#24345F"
-codeBackgroundColor = "#101D45"
-dataframeHeaderBackgroundColor = "#101D45"
+borderColor = "#1F2A40"
+codeBackgroundColor = "#121A2E"
+dataframeHeaderBackgroundColor = "#121A2E"
 blueColor = "#5E9DFF"
 yellowColor = "#FFD82B"
-# The same hues stepped for the dark surface, checked against #07112B
+# The same hues stepped for the dark surface, checked against #0B1120
 chartCategoricalColors = ["#5E9DFF", "#0060F0", "#C29200"]
 
 [theme.dark.sidebar]
 primaryColor = "#FFD82B"
-backgroundColor = "#001E5F"
-secondaryBackgroundColor = "#0A2A73"
-textColor = "#EEF2FF"
+backgroundColor = "#0D1528"
+secondaryBackgroundColor = "#141E35"
+textColor = "#D6DEEE"
 linkColor = "#FFD82B"
-borderColor = "#1C3A82"
-codeBackgroundColor = "#0A2A73"
+borderColor = "#1F2A40"
+codeBackgroundColor = "#141E35"

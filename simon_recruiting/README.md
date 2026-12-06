@@ -167,7 +167,7 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 
 | File | What's in it |
 |---|---|
-| `st_recruiting.py` | Entry point: theme, sidebar and top navigation |
+| `st_recruiting.py` | Entry point: theme, sidebar navigation, and the sidebar's inbox, data-sources and creator cards |
 | `page_jobs.py`, `page_international.py`, `page_tracker.py`, `page_copilot.py` | The four pages |
 | `email_agent.py` | The LangGraph email router |
 | `copilot.py` | The Copilot's agents, tools, supervisor and router |
@@ -177,8 +177,8 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 | `h1b.py`, `build_h1b_data.py` | USCIS H-1B data: build, lookup and rankings |
 | `news.py` | Federal Register and Google News |
 | `inbox.py`, `tracker.py` | Demo inbox, IMAP and `.eml` parsing; the SQLite tracker |
-| `app_data.py`, `config.py`, `ui.py`, `nav.py` | Caching, settings, styling helpers, page registry |
-| `.streamlit/config.toml`, `assets/` | The theme (light and dark follow the viewer's system setting; switch in ⋮ → Settings), fonts, the seal and the creator photo. Fill in `CREATOR` in `ui.py` for the sidebar card |
+| `app_data.py`, `config.py`, `ui.py`, `nav.py` | Caching, settings, the dashboard components (page header, stat tiles, cards, Kanban lanes) and their CSS, page registry |
+| `.streamlit/config.toml`, `assets/` | The theme (light and dark follow the viewer's system setting; switch in ⋮ → Settings), fonts, the seal and the creator photo. The dashboard layout takes its cues from Lovable's Hybrid Desk Booking template, in Rochester colors. Fill in `CREATOR` in `ui.py` for the sidebar card |
 
 ## Limits
 
