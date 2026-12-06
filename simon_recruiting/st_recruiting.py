@@ -38,12 +38,15 @@ nav.PAGES.update({
     "tracker": st.Page(page_tracker.render, title="Application Tracker", icon=":material/inbox:", url_path="tracker"),
     "copilot": st.Page(page_copilot.render, title="Career Copilot", icon=":material/smart_toy:", url_path="copilot"),
 })
-page = st.navigation(list(nav.PAGES.values()), position="top")
+page = st.navigation({"Discover": [nav.PAGES["jobs"], nav.PAGES["international"]],
+                      "Your search": [nav.PAGES["tracker"], nav.PAGES["copilot"]]}, position="sidebar")
 
-inbox =("Demo inbox (Jordan, a sample student)" if st.session_state.get("inbox_mode") == "demo"
-         else f"Connected: {st.session_state.get('imap', {}).get('address', 'your inbox')}")
+connected = st.session_state.get("inbox_mode") == "imap"
+inbox, inbox_detail = (("Connected", st.session_state.get("imap", {}).get("address", "your inbox")) if connected
+                       else ("Demo inbox", "Jordan, a sample student"))
 with st.sidebar:
-    st.html(sidebar(inbox, len(EMPLOYERS), chat_model_name(), fast_model_name(), endpoint_host()))
+    st.html(sidebar(inbox, inbox_detail, connected, len(EMPLOYERS), chat_model_name(), fast_model_name(),
+                    endpoint_host()))
 
 page.run()
 st.html(FOOTER)

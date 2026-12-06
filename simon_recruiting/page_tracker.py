@@ -14,7 +14,7 @@ from config import ROCHESTER_TZ
 from email_agent import graph_dot
 from inbox import LoginRefused, demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email, server_text
 from tracker import STAGES
-from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, hero, icon, supported
+from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, icon, kpis, label, page_header, supported
 
 ROUTE_LABELS = {"new_application": "🆕 New application", "status_update": "🔄 Status update", "ignore": "🚫 Ignored",
                 "error": "⚠️ Error"}
@@ -105,10 +105,10 @@ def auto_sync():
 
 def inbox_panel():
     mode = st.session_state.inbox_mode
-    with st.container(border=True):
+    with st.container(border=True, key="card-inbox"):
         left, right = st.columns([1.1, 2], gap="large")
         with left:
-            st.markdown("**Inbox**")
+            st.html(label("Inbox", "mail", "Where the AI email router reads from"))
             # Set through session state, not default=, so Disconnect can switch it back to the demo
             st.session_state.setdefault("inbox_choice", "Demo inbox" if mode == "demo" else "My inbox")
             choice = st.segmented_control("Inbox", ["Demo inbox", "My inbox"], label_visibility="collapsed",
@@ -192,23 +192,24 @@ def connect_form():
 
 # ---------------------------------------------------------------- the board
 
+def app_card(app, stage: str, order: int) -> str:
+    platform = chip(app.platform, "gray") if app.platform else ""
+    origin = chip("from dashboard", "gold") if app.created_by == "dashboard" else ""
+    next_step = (f'<div class="next">{icon("arrow_forward")}<span>{esc(app.next_step)}</span></div>'
+                 if app.next_step and stage != "Rejected" else "")
+    return (f'<div class="sch-app" style="--stage:{STAGE_COLORS[stage]}; --i:{order}">'
+            f'<div class="t">{esc(app.company)}</div><div class="r">{esc(app.role or "Role not stated")}</div>'
+            f'<div class="row">{icon("schedule")}Updated {ago(app.last_update)}</div>{platform}{origin}{next_step}</div>')
+
+
 def board(apps: pd.DataFrame):
-    columns = st.columns(len(STAGES), gap="small")
-    for column, stage in zip(columns, STAGES):
+    """One column per stage, like a Kanban board: a tinted lane with a count, and a card per application."""
+    for i, (column, stage) in enumerate(zip(st.columns(len(STAGES), gap="small"), STAGES)):
         cards = apps[apps["status"] == stage]
-        with column:
-            st.html(f'<div class="sch-col-head" style="--stage:{STAGE_COLORS[stage]}">'
-                    f'<span>{icon(STAGE_ICONS[stage])}{stage}</span><span class="n">{len(cards)}</span></div>')
-            for i, app in enumerate(cards.itertuples()):
-                platform = chip(app.platform, "gray") if app.platform else ""
-                origin = chip("from dashboard", "gold") if app.created_by == "dashboard" else ""
-                next_step = (f'<div class="next">{icon("arrow_forward")}{esc(app.next_step)}</div>'
-                             if app.next_step and stage not in ("Rejected",) else "")
-                st.html(f'<div class="sch-app" style="--stage:{STAGE_COLORS[stage]}; --i:{i}"><b>{esc(app.company)}</b>'
-                        f'<div class="role">{esc(app.role or "Role not stated")}</div>'
-                        f'<div class="when">Updated {ago(app.last_update)}</div>{platform}{origin}{next_step}</div>')
-            if cards.empty:
-                st.caption("—")
+        items = ("".join(app_card(app, stage, j) for j, app in enumerate(cards.itertuples()))
+                 or '<div class="none">None yet</div>')
+        column.html(f'<div class="sch-col" style="--stage:{STAGE_COLORS[stage]}; --i:{i}"><div class="head">'
+                    f'{icon(STAGE_ICONS[stage])}{stage}<span class="n">{len(cards)}</span></div>{items}</div>')
 
 
 def timeline(apps: pd.DataFrame):
@@ -221,16 +222,17 @@ def timeline(apps: pd.DataFrame):
     events = tracker().events(workspace(), app_id)
     left, right = st.columns([2, 1], gap="large")
     with left:
+        steps = []
         for i, event in enumerate(events.itertuples()):
             color = STAGE_COLORS.get(event.status, "#8A94AD")
             mark = icon(STAGE_ICONS[event.status]) if event.status in STAGE_ICONS else ""
-            st.html(f'<div class="sch-app" style="--stage:{color}; --i:{i}"><b>{mark}'
-                    f'{esc(event.status)}</b><div class="role">{esc(event.summary)}</div>'
-                    f'<div class="when">{event.happened_on.tz_convert(ROCHESTER_TZ):%b %d, %Y} · '
-                    f'{"from an email" if event.email_id else "added here"}'
-                    f'</div></div>')
-    with right:
-        st.markdown(f"**{esc(app['company'])}**  \n{esc(app['role'] or '')}")
+            steps.append(f'<div class="sch-ev" style="--stage:{color}; --i:{i}"><b>{mark}{esc(event.status)}</b>'
+                         f'<div class="r">{esc(event.summary)}</div>'
+                         f'<div class="when">{event.happened_on.tz_convert(ROCHESTER_TZ):%b %d, %Y} · '
+                         f'{"from an email" if event.email_id else "added here"}</div></div>')
+        st.html(f'<div class="sch-tl">{"".join(steps)}</div>')
+    with right, st.container(border=True, key="card-app"):
+        st.html(label(app["company"], "work", app["role"] or ""))
         if app["job_url"]:
             st.link_button("Open posting", app["job_url"], icon=":material/open_in_new:")
         new_stage = st.selectbox("Fix the stage", STAGES, index=STAGES.index(app["status"]),
@@ -250,20 +252,23 @@ def follow_ups(apps: pd.DataFrame):
     if quiet.empty:
         st.success("Nothing has gone quiet for 10+ days. 🎉")
         return
-    st.caption("Open applications with no email for 10 days or more. A short, polite follow-up often helps.")
-    for app in quiet.itertuples():
-        cols = st.columns([3, 1.3])
-        cols[0].markdown(f"**{esc(app.company)}** · {esc(app.role or 'role not stated')}  \n"
-                         f"{app.status} · no news for **{app.days} days**")
-        if cols[1].button("Draft a follow-up", key=f"follow-{app.id}", icon=":material/edit_note:", width="stretch"):
-            st.session_state.copilot_queue = (f"Draft a short follow-up email for my {app.role or ''} application at "
-                                               f"{app.company}. It's been {app.days} days since the last update.")
-            st.switch_page(nav.PAGES["copilot"])
+    with st.container(border=True, key="card-followups"):
+        st.html(label(f"{len(quiet)} gone quiet", "alarm",
+                      "Open applications with no email for 10 days or more. A short, polite follow-up often helps."))
+        for app in quiet.itertuples():
+            cols = st.columns([3, 1.3], vertical_alignment="center")
+            cols[0].markdown(f"**{esc(app.company)}** · {esc(app.role or 'role not stated')}  \n"
+                             f"{app.status} · no news for **{app.days} days**")
+            if cols[1].button("Draft a follow-up", key=f"follow-{app.id}", icon=":material/edit_note:",
+                              width="stretch"):
+                st.session_state.copilot_queue = (f"Draft a short follow-up email for my {app.role or ''} application "
+                                                   f"at {app.company}. It's been {app.days} days since the last update.")
+                st.switch_page(nav.PAGES["copilot"])
 
 
 def add_email():
-    st.caption("Paste an email you received, or upload it as an .eml file (in Gmail: ⋮ → Download message). "
-               "The same AI router reads it and files it.")
+    st.html(label("Add an email", "forward_to_inbox", "Paste an email you received, or upload it as an .eml file "
+                  "(in Gmail: ⋮ → Download message). The same AI router reads it and files it."))
     text = st.text_area("Email", height=160, label_visibility="collapsed",
                         placeholder="From: Recruiting <jobs@company.com>\nSubject: Interview invitation\n\nHi …")
     upload = st.file_uploader("Or upload an .eml file", type=["eml"])
@@ -275,7 +280,8 @@ def add_email():
 
 
 def how_it_works():
-    st.markdown("**A LangGraph router reads every email.**")
+    st.html(label("A LangGraph router reads every email", "account_tree",
+                  "Keyword pre-filter, then a router LLM, then a specialist extractor"))
     st.graphviz_chart(graph_dot(), **supported(st.graphviz_chart, width="stretch"))
     left, right = st.columns(2, gap="large")
     left.markdown(
@@ -293,20 +299,19 @@ def how_it_works():
 
 # ---------------------------------------------------------------- page
 
-def tracker_hero(store, apps: pd.DataFrame | None = None, log: pd.DataFrame | None = None) -> str:
+def tracker_stats(store, apps: pd.DataFrame | None = None, log: pd.DataFrame | None = None) -> str:
     apps = store.applications(workspace()) if apps is None else apps
     log = store.email_log(workspace()) if log is None else log
     responded = apps[apps["status"].isin(["Assessment", "Interview", "Offer", "Rejected"])]
     applied = apps[apps["status"] != "Saved"]
-    return hero("Application Tracker", "Apply anywhere. Your tracker updates itself.",
-                "Every application sends a confirmation email, and every next step arrives by email too. An AI email "
-                "router reads them and moves each application from Applied to Interview to Offer, with no typing.",
-                [("applications", f"{len(applied)}"),
-                 ("active", f"{int(apps['status'].isin(['Applied', 'Assessment', 'Interview']).sum())}"),
-                 ("interviews", f"{int((apps['status'] == 'Interview').sum())}"),
-                 ("offers", f"{int((apps['status'] == 'Offer').sum())}"),
-                 ("response rate", f"{len(responded) / len(applied):.0%}" if len(applied) else "–"),
-                 ("emails read by AI", f"{len(log)}")], live=True)
+    return kpis([("send", "blue", f"{len(applied)}", "Applications", "sent, past the Saved stage"),
+                 ("pending_actions", "violet", f"{int(apps['status'].isin(['Applied', 'Assessment', 'Interview']).sum())}",
+                  "Active", "applied, assessment or interview"),
+                 ("forum", "amber", f"{int((apps['status'] == 'Interview').sum())}", "Interviews", "scheduled or done"),
+                 ("celebration", "green", f"{int((apps['status'] == 'Offer').sum())}", "Offers", "congratulations!"),
+                 ("percent", "navy", f"{len(responded) / len(applied):.0%}" if len(applied) else "–", "Response rate",
+                  "employers who wrote back"),
+                 ("alt_route", "red", f"{len(log)}", "Emails read by AI", "filed by the email router")], live=True)
 
 
 def render():
@@ -316,8 +321,14 @@ def render():
     st.session_state.setdefault("live_delivered", {})
     store = tracker()
 
+    if st.session_state.inbox_mode == "imap":
+        status = ("Connected · syncs every 2 min", "green", "")
+    else:
+        status = ("Demo inbox", "amber", "science")
+    st.html(page_header("Application Tracker", "Apply anywhere. An AI email router reads your inbox and moves each "
+                        "application from Applied to Interview to Offer, with no typing.", *status))
     banner = st.empty()
-    banner.html(tracker_hero(store))
+    banner.html(tracker_stats(store))
     inbox_panel()
     if st.session_state.inbox_mode == "demo":
         if not st.session_state.get("demo_synced"):
@@ -328,8 +339,9 @@ def render():
 
     apps = store.applications(workspace())
     log = store.email_log(workspace())
-    banner.html(tracker_hero(store, apps, log))  # again, with the numbers after any sync above
+    banner.html(tracker_stats(store, apps, log))  # again, with the numbers after any sync above
 
+    st.subheader("Your pipeline", anchor=False)
     if apps.empty:
         st.info("No application emails found yet. New ones are added here automatically, and you can save jobs from "
                 "**Jobs of the Week**." if st.session_state.inbox_mode == "imap" else
@@ -347,15 +359,19 @@ def render():
             log["decision"] = log["route"].map(ROUTE_LABELS).fillna(log["route"])
             log["category"] = log["category"].str.replace("_", " ")
             log["received"] = log["received"].dt.tz_convert(ROCHESTER_TZ)  # stored in UTC
-            st.dataframe(log[["received", "sender", "subject", "action", "decision", "category", "reason"]],
-                         hide_index=True, width="stretch", height=420, column_config={
-                             "received": st.column_config.DatetimeColumn("Received", format="MMM D, h:mm a"),
-                             "sender": st.column_config.TextColumn("From", width="small"),
-                             "subject": st.column_config.TextColumn("Subject", width="medium"),
-                             "action": st.column_config.TextColumn("What happened", width="medium"),
-                             "decision": st.column_config.TextColumn("Router decision", width="small"),
-                             "category": st.column_config.TextColumn("Category", width="small"),
-                             "reason": st.column_config.TextColumn("Why (from the router)", width="large")})
+            with st.container(border=True, key="card-activity"):
+                st.html(label(f"{len(log)} emails read", "alt_route",
+                              "Newest first: what the AI email router decided for each one, and why"))
+                st.dataframe(
+                    log[["received", "sender", "subject", "action", "decision", "category", "reason"]],
+                    hide_index=True, width="stretch", height=420, column_config={
+                        "received": st.column_config.DatetimeColumn("Received", format="MMM D, h:mm a", width=124),
+                        "sender": st.column_config.TextColumn("From", width=140),
+                        "subject": st.column_config.TextColumn("Subject", width=230),
+                        "action": st.column_config.TextColumn("What happened", width=240),
+                        "decision": st.column_config.TextColumn("Router decision", width=150),
+                        "category": st.column_config.TextColumn("Category", width=110),
+                        "reason": st.column_config.TextColumn("Why (from the router)", width="large")})
     with tabs[1]:
         if apps.empty:
             st.caption("No applications yet.")
@@ -363,7 +379,7 @@ def render():
             timeline(apps)
     with tabs[2]:
         follow_ups(apps)
-    with tabs[3]:
+    with tabs[3], st.container(border=True, key="card-add-email"):
         add_email()
-    with tabs[4]:
+    with tabs[4], st.container(border=True, key="card-how"):
         how_it_works()
