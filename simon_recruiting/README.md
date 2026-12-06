@@ -85,7 +85,7 @@ the weekly brief counts both groups.
 
 | Source | Used for | Freshness |
 |---|---|---|
-| Public job-board APIs of the 77 employers in `companies.py`: 61 on Greenhouse, 11 on Ashby, 4 on Lever, and amazon.jobs' search | Jobs of the Week | Refreshed in the background every 6 hours. A saved snapshot (`data/jobs_snapshot.json.gz`) shows instantly meanwhile. |
+| Public job-board APIs of the 77 employers in `companies.py`: 61 on Greenhouse, 11 on Ashby, 4 on Lever, and amazon.jobs' search | Jobs of the Week | Refreshed every 6 hours by a separate background process, so pages stay quick while it runs. A saved snapshot (`data/jobs_snapshot.json.gz`) shows instantly meanwhile. |
 | [USCIS H-1B Employer Data Hub](https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub), FY2019–FY2022 | H-1B lookup, rankings, sponsor badges | Built once into `data/h1b_employers.csv.gz` (118,140 employers). FY2022 is the latest complete year USCIS publishes. |
 | [Federal Register API](https://www.federalregister.gov/developers/documentation/api/v1) | Official rules and notices on OPT, CPT, F-1 and H-1B | Cached for 6 hours |
 | Google News RSS | Visa headlines | Cached for 1 hour |
@@ -175,7 +175,7 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 | `email_agent.py` | The LangGraph email router |
 | `copilot.py` | The Copilot's agents, tools, supervisor and router |
 | `insights.py` | The two AI briefs |
-| `jobs.py`, `companies.py`, `feed.py` | Job-board fetchers, the MBA filter and fit score, the employer list, background refresh |
+| `jobs.py`, `companies.py`, `feed.py` | Job-board fetchers, the MBA filter and fit score, the employer list, and the refresh, which runs in a Python process of its own so it never holds up the server |
 | `sponsorship.py` | The sponsorship check: finds a posting's visa wording, reads it with the AI (or rules), combines it with H-1B data |
 | `h1b.py`, `build_h1b_data.py` | USCIS H-1B data: build, lookup and rankings |
 | `news.py` | Federal Register and Google News |

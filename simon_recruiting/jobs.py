@@ -17,7 +17,9 @@ import argparse
 import concurrent.futures as futures
 import html
 import json
+import os
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
@@ -196,10 +198,22 @@ def job(employer: Employer, source: str, ident, title: str, location: str, poste
             "salary": salary or salary_text(description)}
 
 
+_THREAD = threading.local()
+
+
+def http() -> requests.Session:
+    """This thread's HTTP session, which keeps its connections open between requests. Opening an HTTPS connection
+    costs far more CPU than a request on an open one: it loads the whole certificate bundle, which with OpenSSL 3
+    takes most of a second, and several seconds when many threads do it at once."""
+    if not hasattr(_THREAD, "session"):
+        _THREAD.session = requests.Session()
+    return _THREAD.session
+
+
 def fetch_greenhouse(employer: Employer) -> list[dict]:
     light = employer.token in LIGHT_BOARDS
-    resp = requests.get(f"https://boards-api.greenhouse.io/v1/boards/{employer.token}/jobs",
-                        params=None if light else {"content": "true"}, headers=HEADERS, timeout=TIMEOUT)
+    resp = http().get(f"https://boards-api.greenhouse.io/v1/boards/{employer.token}/jobs",
+                      params=None if light else {"content": "true"}, headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     items = [item for item in resp.json().get("jobs", [])
              if wanted(item.get("title", ""), (item.get("location") or {}).get("name", ""))]
@@ -222,8 +236,8 @@ def greenhouse_details(token: str, ids: list) -> dict:
     def fetch(ident):
         if ident not in known:
             try:
-                resp = requests.get(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{ident}",
-                                    headers=HEADERS, timeout=TIMEOUT)
+                resp = http().get(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{ident}",
+                                  headers=HEADERS, timeout=TIMEOUT)
                 resp.raise_for_status()
                 known[ident] = plain_text(resp.json().get("content", ""))
             except (requests.RequestException, ValueError):  # keep the job without a description; retry next time
@@ -237,8 +251,8 @@ def greenhouse_details(token: str, ids: list) -> dict:
 
 
 def fetch_lever(employer: Employer) -> list[dict]:
-    resp = requests.get(f"https://api.lever.co/v0/postings/{employer.token}", params={"mode": "json"},
-                        headers=HEADERS, timeout=TIMEOUT)
+    resp = http().get(f"https://api.lever.co/v0/postings/{employer.token}", params={"mode": "json"},
+                      headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     jobs = []
     for item in resp.json():
@@ -260,8 +274,8 @@ def fetch_lever(employer: Employer) -> list[dict]:
 
 
 def fetch_ashby(employer: Employer) -> list[dict]:
-    resp = requests.get(f"https://api.ashbyhq.com/posting-api/job-board/{employer.token}",
-                        params={"includeCompensation": "true"}, headers=HEADERS, timeout=TIMEOUT)
+    resp = http().get(f"https://api.ashbyhq.com/posting-api/job-board/{employer.token}",
+                      params={"includeCompensation": "true"}, headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     jobs = []
     for item in resp.json().get("jobs", []):
@@ -283,7 +297,7 @@ def fetch_ashby(employer: Employer) -> list[dict]:
 def fetch_amazon(employer: Employer, pages: int = 4) -> list[dict]:
     jobs = []
     for page in range(pages):
-        resp = requests.get("https://www.amazon.jobs/en/search.json", headers=HEADERS, timeout=TIMEOUT, params={
+        resp = http().get("https://www.amazon.jobs/en/search.json", headers=HEADERS, timeout=TIMEOUT, params={
             "base_query": "MBA", "sort": "recent", "result_limit": 100, "offset": page * 100,
             "normalized_country_code[]": "USA"})
         resp.raise_for_status()
@@ -310,7 +324,7 @@ def fetch_jsearch(api_key: str) -> list[dict]:
     """LinkedIn, Indeed, Glassdoor and ZipRecruiter listings via JSearch (Google for Jobs), past week, US."""
     jobs = []
     for query in JSEARCH_QUERIES:
-        resp = requests.get("https://jsearch.p.rapidapi.com/search", timeout=TIMEOUT, headers={
+        resp = http().get("https://jsearch.p.rapidapi.com/search", timeout=TIMEOUT, headers={
             "X-RapidAPI-Key": api_key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}, params={
             "query": f"{query} in United States", "page": 1, "num_pages": 1, "date_posted": "week", "country": "us"})
         resp.raise_for_status()
@@ -415,8 +429,15 @@ def load_snapshot() -> pd.DataFrame:
 
 
 def save_snapshot(frame: pd.DataFrame) -> None:
+    """Writes the new snapshot next to the old one, then swaps it in: no one ever reads a half-written file, even
+    if the refresh is stopped while it writes, or two refreshes save at once."""
     DATA_DIR.mkdir(exist_ok=True)
-    frame.to_json(SNAPSHOT_FILE, orient="records", compression="gzip", date_format="iso")
+    partial = SNAPSHOT_FILE.with_name(f".{SNAPSHOT_FILE.name}.{os.getpid()}.partial")
+    try:
+        frame.to_json(partial, orient="records", compression="gzip", date_format="iso")
+        partial.replace(SNAPSHOT_FILE)
+    finally:
+        partial.unlink(missing_ok=True)  # left over only if writing or swapping it in failed
 
 
 if __name__ == "__main__":
