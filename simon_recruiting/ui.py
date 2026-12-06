@@ -1,4 +1,6 @@
-"""Shared look and helpers: the theme's CSS, page headers, stat tiles, cards, badges and formatting functions."""
+"""Shared look and helpers: the theme's CSS, page headers, stat tiles, cards, badges and formatting functions.
+It imports only the standard library (pandas and the sponsorship rules load on first use), so the title page can
+show before the heavier modules have loaded."""
 import base64
 import hashlib
 import html
@@ -7,10 +9,6 @@ import re
 from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
-
-import pandas as pd
-
-from sponsorship import STATUSES, explain, label as visa_label
 
 ASSETS = Path(__file__).parent / "assets"
 SEAL = ASSETS / "seal.png"  # the University of Rochester seal, cropped to its circle
@@ -34,7 +32,9 @@ TONES = ["blue", "amber", "green", "violet", "red", "navy"]  # tinted tiles: com
 # the dark theme.
 CSS = """
 <style>
+@import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..900;1,8..60,400..900&display=swap");
 .stApp {
+  --sch-serif: "Source Serif 4", "Source Serif Pro", Georgia, "Times New Roman", serif;
   --sch-navy: #001E5F; --sch-yellow: #FFD82B; --sch-gold: #FFC200;
   --sch-ink: light-dark(#1A2236, #E6EAF2);
   --sch-heading: light-dark(#0E1A3A, #F4F6FB);
@@ -52,6 +52,15 @@ CSS = """
   --sch-ease: cubic-bezier(.22, .8, .24, 1);
 }
 .stApp ::selection { background: #FFE95F; color: #001E5F; }
+
+/* ================================================================ type
+   The University of Rochester's brand fonts: Inter for text, and Ivy Presto for Heading 1 and 2 only. Ivy Presto
+   isn't free, so those two levels use Source Serif 4, then Georgia, the brand guide's fallback. Code is set in
+   JetBrains Mono (config.toml), and typeset() gives custom text real quotes, apostrophes and ellipses. */
+.stApp { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; font-kerning: normal;
+  font-optical-sizing: auto; }
+.stApp p, .stApp li { text-wrap: pretty; }
+.stApp h1, .stApp h2, .stApp h3, .stApp h4 { text-wrap: balance; }
 
 @keyframes sch-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes sch-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -76,15 +85,15 @@ CSS = """
 .stApp [data-testid="stSidebarHeader"] { height: auto; min-height: 3.75rem; padding: 1.15rem 1rem .7rem 1.25rem;
   align-items: center; }
 .stApp [data-testid="stSidebarHeader"] > :first-child { display: grid; grid-template-columns: auto 1fr;
-  column-gap: .7rem; align-items: center; flex: 1; min-width: 0; white-space: nowrap; }
+  column-gap: .6rem; align-items: center; flex: 1; min-width: 0; white-space: nowrap; }
 .stApp button[data-testid="stLogoLink"] { padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; }
 .stApp [data-testid="stSidebarLogo"] { grid-column: 1; grid-row: 1 / span 2; width: 2.6rem; height: 2.6rem;
   max-width: none; margin: 0; object-fit: contain; border-radius: 50%; background: #FFFFFF;
   box-shadow: 0 0 0 1px var(--sch-line), 0 6px 14px -8px rgba(0, 30, 95, .55); }
 .stApp [data-testid="stSidebarHeader"] > :first-child::before { content: "Simon Career Hub"; grid-column: 2;
-  grid-row: 1; align-self: end; font-size: 1rem; font-weight: 750; letter-spacing: -.015em; line-height: 1.2;
-  color: var(--sch-heading); }
+  grid-row: 1; align-self: end; font-family: var(--sch-serif); font-size: .95rem; font-weight: 700;
+  letter-spacing: -.01em; line-height: 1.15; color: var(--sch-heading); }
 .stApp [data-testid="stSidebarHeader"] > :first-child::after { content: "MBA recruiting · CIS438"; grid-column: 2;
   grid-row: 2; align-self: start; font-size: .74rem; line-height: 1.35; color: var(--sch-muted); }
 .stApp [data-testid="stSidebarNavItems"] { padding: 0 .85rem; }
@@ -146,8 +155,9 @@ CSS = """
 .sch-top { display: flex; align-items: flex-end; justify-content: space-between; gap: .75rem 1.5rem; flex-wrap: wrap;
   margin: 0 -2.25rem; padding: 0 10rem 1.1rem 2.25rem; border-bottom: 1px solid var(--sch-line);
   animation: sch-fade .45s var(--sch-ease); }
-.stApp .sch-top h1 { margin: 0; padding: 0; font-size: 1.6rem; font-weight: 750; letter-spacing: -.025em;
-  line-height: 1.2; color: var(--sch-heading); }
+.stApp .sch-top h1 { margin: 0; padding: 0; font-family: var(--sch-serif);
+  font-size: clamp(1.75rem, 1.2rem + 1.1vw, 2.2rem); font-weight: 700; letter-spacing: -.012em; line-height: 1.12;
+  color: var(--sch-heading); }
 .sch-top p { margin: .25rem 0 0; max-width: 46rem; font-size: .9rem; line-height: 1.45; color: var(--sch-muted); }
 /* with the sidebar closed, Streamlit's open-sidebar button sits where the title starts */
 /* a collapsed sidebar puts the logo and the expand button over the top left */
@@ -176,12 +186,13 @@ CSS = """
               radial-gradient(26rem 12rem at -5% 130%, light-dark(rgba(255, 216, 43, .24), rgba(255, 216, 43, .10)), transparent 70%); }
 .sch-hero > div:first-child { flex: 1 1 26rem; min-width: 0; }
 .sch-hero .side { flex: none; }
-.sch-hero .kick { display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600;
-  color: var(--sch-muted); }
+.sch-hero .kick { display: inline-flex; align-items: center; gap: .45rem; font-size: .7rem; font-weight: 700;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--sch-muted); }
 .sch-hero .kick .sch-icon { color: var(--sch-accent); }
-.stApp .sch-hero h2 { margin: .4rem 0 .55rem; padding: 0; font-size: 2.1rem; font-weight: 750; letter-spacing: -.03em;
-  line-height: 1.12; color: var(--sch-heading); }
-.sch-hero h2 b { padding: 0 .06em; font-weight: 800;
+.stApp .sch-hero h2 { margin: .5rem 0 .6rem; padding: 0; font-family: var(--sch-serif);
+  font-size: clamp(1.85rem, 1.3rem + 1.2vw, 2.45rem); font-weight: 700; letter-spacing: -.015em; line-height: 1.1;
+  color: var(--sch-heading); }
+.sch-hero h2 b { padding: 0 .08em; font-style: italic; font-weight: 700; font-variant-numeric: lining-nums;
   background: linear-gradient(light-dark(#FFE45C, rgba(255, 216, 43, .45)), light-dark(#FFE45C, rgba(255, 216, 43, .45)))
               no-repeat 0 88% / 100% .34em;
   animation: sch-mark 1s .35s var(--sch-ease) backwards; }
@@ -219,8 +230,8 @@ CSS = """
 .sch-kpi:hover { transform: translateY(-2px); border-color: var(--sch-line-strong); box-shadow: var(--sch-shadow-md); }
 .sch-kpi .ic { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 11px; }
 .sch-kpi .ic .sch-icon { font-size: 1.35rem; vertical-align: 0; }
-.sch-kpi .v { margin-top: .9rem; font-size: 1.85rem; font-weight: 750; letter-spacing: -.025em; line-height: 1.05;
-  color: var(--sch-heading); font-variant-numeric: tabular-nums; }
+.sch-kpi .v { margin-top: .9rem; font-size: 2rem; font-weight: 700; letter-spacing: -.035em; line-height: 1;
+  color: var(--sch-heading); font-variant-numeric: tabular-nums lining-nums; }
 .sch-kpi .l { margin-top: .3rem; font-size: .86rem; font-weight: 600; color: var(--sch-ink); }
 .sch-kpi .s { margin-top: .15rem; font-size: .76rem; line-height: 1.35; color: var(--sch-muted); }
 .sch-kpis.live .sch-kpi { animation: none; }
@@ -302,7 +313,8 @@ CSS = """
 .sch-brief .tag { display: inline-flex; align-items: center; gap: .3rem; padding: .22rem .6rem; border-radius: 999px;
   font-size: .72rem; font-weight: 700; background: light-dark(#FFF4CC, rgba(255, 216, 43, .16));
   color: light-dark(#6B5000, #FFE066); }
-.stApp .sch-brief h4 { margin: 0; padding: 0; font-size: 1.05rem; font-weight: 700; color: var(--sch-heading); }
+.stApp .sch-brief h4 { margin: 0; padding: 0; font-family: var(--sch-serif); font-size: 1.3rem; font-weight: 700;
+  letter-spacing: -.01em; line-height: 1.2; color: var(--sch-heading); }
 
 /* ================================================================ application tracker */
 .sch-col { display: flex; flex-direction: column; gap: .55rem; min-height: 8rem; padding: .55rem; border-radius: 14px;
@@ -421,7 +433,8 @@ CSS = """
 .stApp [data-testid="stExpander"] summary p { font-weight: 600; }
 .stApp [data-testid="stMetric"] { padding: .8rem 1rem; border-radius: 12px; background: var(--sch-surface);
   border: 1px solid var(--sch-line); box-shadow: var(--sch-shadow-sm); }
-.stApp [data-testid="stMetricValue"] { font-weight: 750; letter-spacing: -.02em; color: var(--sch-heading); }
+.stApp [data-testid="stMetricValue"] { font-weight: 700; letter-spacing: -.03em; color: var(--sch-heading);
+  font-variant-numeric: tabular-nums lining-nums; }
 .stApp [data-testid="stMetricLabel"] p { font-size: .8rem; font-weight: 600; color: var(--sch-muted); }
 /* Chat: the student's messages on the right in a tinted bubble, the AI's on the left */
 .stApp [data-testid="stChatMessage"] { gap: .8rem; padding: .35rem 0; background: transparent;
@@ -454,9 +467,9 @@ CSS = """
   .sch-top { margin: 0 -1rem; padding: 0 1rem 1rem; }
   .stApp:has(section[data-testid="stSidebar"][data-collapsed="true"]) .sch-top,
   .stApp:has(section[data-testid="stSidebar"][aria-expanded="false"]) .sch-top { padding-left: 1rem; }
-  .stApp .sch-top h1 { font-size: 1.35rem; }
+  .stApp .sch-top h1 { font-size: 1.7rem; }
   .sch-hero { padding: 1.25rem; }
-  .stApp .sch-hero h2 { font-size: 1.6rem; }
+  .stApp .sch-hero h2 { font-size: 1.8rem; }
   .sch-hero .side { align-items: flex-start; }
   .sch-hero .side .cap { text-align: left; }
 }
@@ -469,6 +482,17 @@ CSS = """
 
 def esc(text) -> str:
     return html.escape(str(text if text is not None else ""))
+
+
+def typeset(text) -> str:
+    """Text for HTML with a typographer's punctuation: curly apostrophes and quotes, a real ellipsis, and visa and
+    form names (H-1B, F-1, I-20) that never break at their hyphen."""
+    text = str(text if text is not None else "")
+    text = re.sub(r"(?<=\w)'", "\u2019", text)  # employers’, don’t
+    text = re.sub(r"'(?=\w)", "\u2018", text)
+    text = re.sub(r'"(?=\w)', "\u201c", text).replace('"', "\u201d")
+    text = re.sub(r"\b([A-Z])-(?=\d)", "\\1\u2011", text)  # a non-breaking hyphen
+    return html.escape(text.replace("...", "\u2026"), quote=False)
 
 
 def icon(name: str, extra: str = "") -> str:
@@ -503,22 +527,22 @@ def page_header(title: str, subtitle: str, status: str = "", tone: str = "green"
     if status:
         mark = (icon(status_icon, "spin" if status_icon == "sync" else "") if status_icon
                 else '<i class="dot" aria-hidden="true"></i>')
-        pill = f'<span class="sch-pill {tone}">{mark}{esc(status)}</span>'
-    return (f'<div class="sch-top"><div><h1>{esc(title)}</h1><p>{esc(subtitle)}</p></div>'
+        pill = f'<span class="sch-pill {tone}">{mark}{typeset(status)}</span>'
+    return (f'<div class="sch-top"><div><h1>{typeset(title)}</h1><p>{typeset(subtitle)}</p></div>'
             f'<div class="right">{pill}</div></div>')
 
 
 def hero_card(kicker: str, number: str, headline: str, details: list[tuple[str, str]], people: list[str] = (),
               more: int = 0, caption: str = "") -> str:
     """A wide summary card: a highlighted number, one line of context and, on the right, a row of avatars."""
-    meta = "".join(f"<span>{icon(name)}{esc(text)}</span>" for name, text in details)
+    meta = "".join(f"<span>{icon(name)}{typeset(text)}</span>" for name, text in details)
     faces = "".join(avatar(person, i) for i, person in enumerate(people))
     if more:
         faces += f'<span class="sch-av more" style="--i:{len(people)}">+{more}</span>'
-    side = (f'<div class="side"><div class="sch-avatars">{faces}</div><div class="cap">{esc(caption)}</div></div>'
+    side = (f'<div class="side"><div class="sch-avatars">{faces}</div><div class="cap">{typeset(caption)}</div></div>'
             if people else "")
-    return (f'<section class="sch-hero"><div><div class="kick">{icon("bolt")}{esc(kicker)}</div>'
-            f'<h2><b>{esc(number)}</b> {esc(headline)}</h2><div class="meta">{meta}</div></div>{side}</section>')
+    return (f'<section class="sch-hero"><div><div class="kick">{icon("bolt")}{typeset(kicker)}</div>'
+            f'<h2><b>{esc(number)}</b> {typeset(headline)}</h2><div class="meta">{meta}</div></div>{side}</section>')
 
 
 def kpis(items: list[tuple[str, str, str, str, str]], live: bool = False) -> str:
@@ -526,8 +550,8 @@ def kpis(items: list[tuple[str, str, str, str, str]], live: bool = False) -> str
     animate in again."""
     tiles = "".join(
         f'<div class="sch-kpi" style="--i:{i}"><div class="ic t-{tone}">{icon(name)}</div>'
-        f'<div class="v">{esc(value)}</div><div class="l">{esc(text)}</div>'
-        + (f'<div class="s">{esc(note)}</div>' if note else "") + "</div>"
+        f'<div class="v">{esc(value)}</div><div class="l">{typeset(text)}</div>'
+        + (f'<div class="s">{typeset(note)}</div>' if note else "") + "</div>"
         for i, (name, tone, value, text, note) in enumerate(items))
     return f'<div class="sch-kpis n{len(items)}{" live" if live else ""}">{tiles}</div>'
 
@@ -535,18 +559,18 @@ def kpis(items: list[tuple[str, str, str, str, str]], live: bool = False) -> str
 def label(text: str, icon_name: str = "", sub: str = "") -> str:
     """A card's title, with an optional icon and a line under it."""
     mark = icon(icon_name) if icon_name else ""
-    return (f'<div class="sch-label">{mark}{esc(text)}</div>'
-            + (f'<div class="sch-sub">{esc(sub)}</div>' if sub else ""))
+    return (f'<div class="sch-label">{mark}{typeset(text)}</div>'
+            + (f'<div class="sch-sub">{typeset(sub)}</div>' if sub else ""))
 
 
 def callout(text: str, link_text: str = "", url: str = "", icon_name: str = "info") -> str:
     link = f' <a href="{esc(url)}" target="_blank">{esc(link_text)}</a>.' if link_text else ""
-    return f'<div class="sch-callout">{icon(icon_name)}<div>{esc(text)}{link}</div></div>'
+    return f'<div class="sch-callout">{icon(icon_name)}<div>{typeset(text)}{link}</div></div>'
 
 
 def brief_header(title: str) -> str:
     return (f'<div class="sch-brief"><span class="tag">{icon("auto_awesome")}AI brief</span>'
-            f'<h4>{esc(title)}</h4></div>')
+            f'<h4>{typeset(title)}</h4></div>')
 
 
 def sidebar(inbox: str, inbox_detail: str, connected: bool, employers: int, chat_model: str, fast_model: str,
@@ -555,7 +579,7 @@ def sidebar(inbox: str, inbox_detail: str, connected: bool, employers: int, chat
         return '<ul class="sch-side-list">' + "".join(f"<li>{icon(name)}<span>{esc(text)}</span></li>"
                                                       for name, text in rows) + "</ul>"
 
-    sources = [("work", f"{employers} employers' job boards (Greenhouse, Lever, Ashby, Amazon), refreshed every 6 hours"),
+    sources = [("work", f"{employers} employers’ job boards (Greenhouse, Lever, Ashby, Amazon), refreshed every 6 hours"),
                ("account_balance", "USCIS H-1B Employer Data Hub, FY2019–FY2022"),
                ("gavel", "Federal Register rules and notices"),
                ("newspaper", "Google News on OPT, CPT, H-1B and F-1 visas")]
@@ -592,6 +616,8 @@ def chip(text: str, tone: str = "", tip: str = "") -> str:
 
 def ago(when) -> str:
     """'3h ago', '2d ago' or 'Nov 4'."""
+    import pandas as pd  # here, not at the top, so the title page doesn't wait for pandas
+
     if when is None or pd.isna(when):
         return ""
     when = pd.Timestamp(when)
@@ -608,8 +634,17 @@ def ago(when) -> str:
 
 def visa_chip(state: str, verdict: str, approvals: int, quote: str = "", note: str = "") -> str:
     """A posting's sponsorship status; hovering shows why, in the posting's own words when it has some."""
+    from sponsorship import STATUSES, explain
+
     tip = explain(state, verdict, approvals, note) + (f" The posting says: “{quote}”" if quote else "")
     return chip(visa_label(state, approvals), STATUSES.get(state, ("", "gray"))[1], tip)
+
+
+def visa_label(state: str, approvals: int) -> str:
+    """sponsorship.label, loaded on first use (it brings in pandas and pydantic)."""
+    from sponsorship import label
+
+    return label(state, approvals)
 
 
 def visa_words(quote: str, note: str) -> str:
@@ -655,6 +690,6 @@ def show_chart(chart) -> None:
 
 
 FOOTER = ('<div class="sch-foot">Simon Career Hub is a CIS438 student project, not an official University of '
-          'Rochester or Simon Business School service. Jobs come from employers\' public job boards; H-1B records '
+          'Rochester or Simon Business School service. Jobs come from employers’ public job boards; H-1B records '
           'from USCIS; news from Google News and the Federal Register. Visa information is general, not legal '
           'advice: check with your international student office before acting.</div>')

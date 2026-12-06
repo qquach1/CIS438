@@ -324,7 +324,7 @@ class PostingVerdict(BaseModel):
     quote: str = Field(description="The sentence or clause that decided the verdict, word for word; empty for not_stated")
 
 
-_AI_VERDICTS: dict[str, tuple[str, str]] = {}  # extract() text -> (verdict, quote): boilerplate is read once
+AI_VERDICTS: dict[str, tuple[str, str]] = {}  # extract() text -> (verdict, quote): boilerplate is read once
 last_run: dict = {}  # how the last check went, for the command line report
 
 
@@ -344,9 +344,10 @@ def find_quote(quote: str, snippet: str) -> str:
 
 
 def ai_verdicts(snippets: Iterable[str]) -> dict[str, tuple[str, str]]:
-    """The AI's (verdict, quote) for each distinct snippet it could read. Each snippet is sent once per process."""
+    """The AI's (verdict, quote) for each distinct snippet it could read. Snippets already in AI_VERDICTS (which
+    the app keeps from one refresh to the next) aren't sent again."""
     wanted = {snippet for snippet in snippets if snippet}
-    todo, error = sorted(wanted - _AI_VERDICTS.keys()), ""
+    todo, error = sorted(wanted - AI_VERDICTS.keys()), ""
     if todo and os.getenv("OPENAI_API_KEY"):
         from langchain_core.messages import HumanMessage, SystemMessage
         try:
@@ -355,18 +356,18 @@ def ai_verdicts(snippets: Iterable[str]) -> dict[str, tuple[str, str]]:
                                   config={"max_concurrency": 8}, return_exceptions=True)
         except Exception as err:  # the rules still give every posting a verdict
             replies, error = [], type(err).__name__
-        if len(_AI_VERDICTS) > 5000:
-            _AI_VERDICTS.clear()
+        if len(AI_VERDICTS) > 5000:
+            AI_VERDICTS.clear()
         for snippet, reply in zip(todo, replies):
             if isinstance(reply, PostingVerdict):
                 quote = find_quote(reply.quote, snippet) if reply.verdict != NOT_STATED else ""
-                _AI_VERDICTS[snippet] = (reply.verdict, quote)
+                AI_VERDICTS[snippet] = (reply.verdict, quote)
             elif isinstance(reply, Exception):
                 error = error or type(reply).__name__
     elif todo:
         error = "no OpenAI API key"
-    last_run.update(postings_with_wording=len(wanted), read_by_ai=len(wanted & _AI_VERDICTS.keys()), error=error)
-    return {snippet: _AI_VERDICTS[snippet] for snippet in wanted if snippet in _AI_VERDICTS}
+    last_run.update(postings_with_wording=len(wanted), read_by_ai=len(wanted & AI_VERDICTS.keys()), error=error)
+    return {snippet: AI_VERDICTS[snippet] for snippet in wanted if snippet in AI_VERDICTS}
 
 
 def check(frame: pd.DataFrame) -> pd.DataFrame:
