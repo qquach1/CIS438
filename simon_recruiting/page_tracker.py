@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 import nav
-from app_data import demo_messages, sync, tracker, workspace
+from app_data import demo_messages, ensure_demo_synced, sync, tracker, workspace
 from config import ROCHESTER_TZ
 from email_agent import graph_dot
 from inbox import LoginRefused, demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email, server_text
@@ -331,10 +331,8 @@ def render():
     banner.html(tracker_stats(store))
     inbox_panel()
     if st.session_state.inbox_mode == "demo":
-        if not st.session_state.get("demo_synced"):
-            st.session_state.demo_synced = True
-            run_sync(demo_messages(), "Reading Jordan's inbox with the AI email router…")
-        elif st.session_state.pop("deliver_now", False):
+        first_read = ensure_demo_synced(lambda m: run_sync(m, "Reading Jordan's inbox with the AI email router…"))
+        if not first_read and st.session_state.pop("deliver_now", False):
             run_sync(demo_messages(), "📨 New mail arrived · the AI router is reading it…")
 
     apps = store.applications(workspace())
