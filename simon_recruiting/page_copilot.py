@@ -1,5 +1,5 @@
-"""🤖 Career Copilot: a chat over the jobs feed, sponsorship data and the user's tracker, with three agents
-coordinated by a LangGraph supervisor (or router)."""
+"""🤖 Career Copilot: a chat over the jobs feed, sponsorship data, the user's tracker and their network, with four
+agents coordinated by a LangGraph supervisor (or router)."""
 import json
 import uuid
 
@@ -12,19 +12,25 @@ from ui import escape_dollars, page_header, supported
 
 AVATARS = {"assistant": ":material/auto_awesome:", "user": ":material/person:"}
 AGENT_NAMES = {"career_copilot": "Supervisor", "router_agent": "Router", "jobs_agent": "Jobs agent",
-               "visa_agent": "Visa & sponsorship agent", "tracker_agent": "Tracker agent"}
+               "visa_agent": "Visa & sponsorship agent", "tracker_agent": "Tracker agent",
+               "networking_agent": "Networking agent"}
 TOOL_PROGRESS = {"search_jobs": "Searching the jobs feed…", "job_market_summary": "Summarizing the job market…",
                  "h1b_sponsor_history": "Checking USCIS H-1B records…", "top_h1b_sponsors": "Ranking H-1B sponsors…",
                  "visa_updates": "Reading the latest rules and news…", "my_applications": "Opening your tracker…",
                  "application_timeline": "Reading the application's history…",
-                 "follow_up_candidates": "Finding applications that went quiet…"}
+                 "follow_up_candidates": "Finding applications that went quiet…",
+                 "people_i_know": "Checking who you know…", "networking_to_do": "Finding follow-ups and thank-yous due…",
+                 "contact_history": "Reading your history with them…"}
 EXAMPLES = [
     "Which product manager roles posted this week are likely to sponsor an H-1B?",
     "What changed for OPT and CPT this fall, and what should I do about it?",
     "Does DoorDash sponsor H-1B visas, and have I applied there? Where does it stand?",
     "Which of my applications need a follow-up? Draft one for the oldest.",
+    "Who do I know at companies hiring for strategy & operations this week?",
+    "What networking is due? Draft the most urgent message.",
 ]
-EXAMPLE_ICONS = [":material/work:", ":material/school:", ":material/domain:", ":material/edit_note:"]
+EXAMPLE_ICONS = [":material/work:", ":material/school:", ":material/domain:", ":material/edit_note:",
+                 ":material/group:", ":material/handshake:"]
 
 
 def architecture_dot() -> str:
@@ -34,10 +40,12 @@ def architecture_dot() -> str:
   user [label="🧑‍💼 Student", fillcolor="#FFD82B", color="#E0B800"];
   sup [label="Supervisor LLM\\n(or Router)", fillcolor="#001E5F", fontcolor="white"];
   jobs [label="Jobs agent"]; visa [label="Visa agent"]; trk [label="Tracker agent"];
+  net [label="Networking agent"];
   t1 [label="search_jobs\\njob_market_summary", shape=note, fillcolor="white"];
   t2 [label="h1b_sponsor_history\\ntop_h1b_sponsors\\nvisa_updates", shape=note, fillcolor="white"];
   t3 [label="my_applications\\napplication_timeline\\nfollow_up_candidates", shape=note, fillcolor="white"];
-  user -> sup; sup -> jobs; sup -> visa; sup -> trk; jobs -> t1; visa -> t2; trk -> t3;
+  t4 [label="people_i_know\\nnetworking_to_do\\ncontact_history", shape=note, fillcolor="white"];
+  user -> sup; sup -> jobs; sup -> visa; sup -> trk; sup -> net; jobs -> t1; visa -> t2; trk -> t3; net -> t4;
 }"""
 
 
@@ -95,9 +103,9 @@ def render_step(step, answer: str = ""):
 def render():
     if "chat_thread" not in st.session_state:
         new_conversation()
-    st.html(page_header("Career Copilot", "Ask anything about your search. Three AI agents (jobs, visas and "
-                        "sponsorship, and your tracker) work from the same live data as the dashboards, coordinated "
-                        "by a LangGraph supervisor or router.", "3 agents ready", "blue", "smart_toy"))
+    st.html(page_header("Career Copilot", "Ask anything about your search. Four AI agents (jobs, visas and "
+                        "sponsorship, your tracker, and your network) work from the same live data as the dashboards, "
+                        "coordinated by a LangGraph supervisor or router.", "4 agents ready", "blue", "smart_toy"))
 
     with st.container(border=True, key="card-controls"):
         controls = st.columns([2.2, 1.3, 1.2], vertical_alignment="center")
@@ -118,13 +126,15 @@ def render():
             "- **Router** (a `StateGraph` with a structured-output router node): one agent per question; faster and "
             "cheaper, but can't combine agents.\n"
             "- Each agent is a LangChain `create_agent` with its own prompt and tools over the live data: the jobs "
-            "feed with each posting's sponsorship check, USCIS H-1B records, the Federal Register and news, and your "
-            "inbox-synced tracker.\n"
+            "feed with each posting's sponsorship check, USCIS H-1B records, the Federal Register and news, your "
+            "inbox-synced tracker, and your network (LinkedIn connections plus the people your inbox brought in). "
+            "The networking agent drafts outreach and thank-you notes; you send them yourself.\n"
             "- A checkpointer keeps the conversation, so follow-ups like *\"do they sponsor?\"* work.")
 
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         st.markdown("Hi! I can search this week's MBA jobs, check any employer's H-1B record, explain what's changing "
-                    "with CPT, OPT and H-1B, and work with your tracked applications. Try one of these:")
+                    "with CPT, OPT and H-1B, work with your tracked applications, and help you network: who you know "
+                    "where, and what to write to them. Try one of these:")
         columns = st.columns(2)
         for i, example in enumerate(EXAMPLES):
             columns[i % 2].button(example, key=f"example-{i}", icon=EXAMPLE_ICONS[i], on_click=queue_question,
@@ -143,7 +153,7 @@ def render():
                 st.caption(entry["label"])
             st.markdown(escape_dollars(entry["content"]))
 
-    question = st.chat_input("Ask about jobs, sponsorship, OPT/CPT or your applications…") \
+    question = st.chat_input("Ask about jobs, sponsorship, OPT/CPT, your applications or your network…") \
         or st.session_state.pop("copilot_queue", None)
     if not question:
         st.caption(f"Model: {get_copilot().model} at {endpoint_host()}")

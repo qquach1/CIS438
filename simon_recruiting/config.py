@@ -15,6 +15,7 @@ APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
 H1B_FILE = DATA_DIR / "h1b_employers.csv.gz"
 DEMO_INBOX_FILE = DATA_DIR / "demo_inbox.json"
+DEMO_NETWORK_FILE = DATA_DIR / "demo_network.json"
 RUNTIME_DIR = APP_DIR / ".data"  # the tracker database; rebuilt from the inbox if it's lost
 TRACKER_DB = RUNTIME_DIR / "tracker.db"
 

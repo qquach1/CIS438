@@ -1,4 +1,4 @@
-"""The title page: the hub in a sentence, two ways in, and a door to each of its four parts. It imports only light
+"""The title page: the hub in a sentence, two ways in, and a door to each of its five parts. It imports only light
 modules, so it shows at once, even while the rest of the app (LangChain, LangGraph, pandas) is still loading."""
 import streamlit as st
 
@@ -12,11 +12,13 @@ DOORS = [
                                            "H-1B visas."),
     ("tracker", "Application Tracker", "Apply anywhere. An AI email router moves each application from Applied to "
                                        "Offer."),
-    ("copilot", "Career Copilot", "Ask anything. Three AI agents answer from the same live data as the dashboards."),
+    ("network", "Networking", "See who you know at every company that's hiring, and keep each coffee chat "
+                              "moving."),
+    ("copilot", "Career Copilot", "Ask anything. Four AI agents answer from the same live data as the dashboards."),
 ]
 
-LEAD = ("This week's MBA roles, who actually sponsors H-1B visas, and every application you've sent, kept current "
-        "for you. Ask the AI Copilot anything about any of it.")
+LEAD = ("This week's MBA roles, who actually sponsors H-1B visas, every application you've sent and who you know "
+        "at each company, kept current for you. Ask the AI Copilot anything about any of it.")
 
 # Navy in both the light and the dark theme: the title page is the brand's moment. Type follows the app's system
 # (ui.py): Source Serif 4 for the headline, Inter for everything else.
@@ -102,7 +104,7 @@ CSS = """
   border-color: rgba(255, 255, 255, .5); transform: translateY(-2px); }
 .st-key-welcome-cta a:focus-visible { outline: 2px solid var(--w-yellow); outline-offset: 3px; }
 
-/* four doors: the card is drawn in HTML; an invisible st.page_link covers it, so the whole card is the link */
+/* five doors: the card is drawn in HTML; an invisible st.page_link covers it, so the whole card is the link */
 .st-key-row-doors { margin-top: clamp(2rem, 6vh, 4.5rem); padding-top: 1.6rem; border-top: 1px solid var(--w-line); }
 .stApp [class*="st-key-door-"] { position: relative; padding: 1.35rem 1.4rem 1.45rem; border-radius: 18px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .025));
@@ -112,6 +114,7 @@ CSS = """
 .st-key-row-doors [data-testid="stColumn"]:nth-child(2) [class*="st-key-door-"] { animation-delay: .58s; }
 .st-key-row-doors [data-testid="stColumn"]:nth-child(3) [class*="st-key-door-"] { animation-delay: .66s; }
 .st-key-row-doors [data-testid="stColumn"]:nth-child(4) [class*="st-key-door-"] { animation-delay: .74s; }
+.st-key-row-doors [data-testid="stColumn"]:nth-child(5) [class*="st-key-door-"] { animation-delay: .82s; }
 .stApp [class*="st-key-door-"]:hover { transform: translateY(-4px); border-color: rgba(255, 216, 43, .5);
   box-shadow: 0 26px 50px -26px rgba(0, 0, 0, .8); }
 .stApp [class*="st-key-door-"]:has(a:focus-visible) { outline: 2px solid var(--w-yellow); outline-offset: 3px; }
@@ -169,7 +172,7 @@ def render():
         st.page_link(nav.PAGES["jobs"], label="Enter the hub", icon=":material/arrow_forward:")
         st.page_link(nav.PAGES["copilot"], label="Ask the Copilot", icon=":material/auto_awesome:")
     with st.container(key="row-doors"):
-        for column, (number, (page, title, line)) in zip(st.columns(4, gap="medium"), enumerate(DOORS, 1)):
+        for column, (number, (page, title, line)) in zip(st.columns(len(DOORS), gap="medium"), enumerate(DOORS, 1)):
             with column, st.container(key=f"door-{page}"):
                 st.html(door(number, title, line))
                 st.page_link(nav.PAGES[page], label=f"Open {title}")

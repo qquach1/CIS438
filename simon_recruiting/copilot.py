@@ -1,8 +1,10 @@
-"""The Career Copilot: three specialist agents coordinated by LangGraph, as in supervisor.ipynb and router.ipynb.
+"""The Career Copilot: four specialist agents coordinated by LangGraph, as in supervisor.ipynb and router.ipynb.
 
-    jobs_agent     the live MBA jobs feed (search, market summary)
-    visa_agent     USCIS H-1B sponsorship records, Federal Register rules and visa news
-    tracker_agent  the student's own applications, synced from their inbox
+    jobs_agent        the live MBA jobs feed (search, market summary)
+    visa_agent        USCIS H-1B sponsorship records, Federal Register rules and visa news
+    tracker_agent     the student's own applications, synced from their inbox
+    networking_agent  the student's network (LinkedIn connections, people from the inbox), their coffee chats,
+                      and drafts of outreach and thank-you notes
 
 Two ways to orchestrate them:
 
@@ -35,9 +37,11 @@ import sponsorship
 from config import ROCHESTER_TZ, chat_model_name, make_llm, today_local
 from insights import comment_status
 from jobs import state_of
-from tracker import Tracker
+from network import Network, company_key, find_person, next_steps, same_company
+from tracker import ACTIVE, Tracker
 
-JOBS_AGENT, VISA_AGENT, TRACKER_AGENT = "jobs_agent", "visa_agent", "tracker_agent"
+JOBS_AGENT, VISA_AGENT, TRACKER_AGENT, NETWORK_AGENT = "jobs_agent", "visa_agent", "tracker_agent", "networking_agent"
+AGENTS = (JOBS_AGENT, VISA_AGENT, TRACKER_AGENT, NETWORK_AGENT)
 SUPERVISOR, ROUTER = "career_copilot", "router_agent"
 MODES = ("supervisor", "router")
 
@@ -64,14 +68,25 @@ TRACKER_PROMPT = """You are the application-tracker specialist of a recruiting a
 - Be specific: companies, roles, stages, dates, days waiting, next steps.
 - When asked, draft short, professional follow-up or thank-you emails (under 120 words) using the details on record. Never invent interviews or contacts that aren't in the data."""
 
-SUPERVISOR_PROMPT = """You are the Career Copilot for MBA students at Simon Business School, and the only one who talks to the user. You manage three agents:
+NETWORK_PROMPT = """You are the networking specialist of a recruiting assistant for MBA students at Simon Business School (University of Rochester). MBA recruiting runs on coffee chats: short conversations with people at target companies, often alumni, that lead to advice and referrals. The student's network is their LinkedIn connections (imported from LinkedIn's export) plus the people an AI logged from their inbox: recruiters, people who replied, referrals. Each contact may be on a coffee-chat board: To reach out, Reached out, In touch, Chatted, Referred.
+
+- Use people_i_know for who the student knows at one or more companies (or across all of them), networking_to_do for follow-ups, replies and thank-you notes that are due, and contact_history before writing to someone.
+- Outreach (a LinkedIn message or email asking for a coffee chat): under 90 words. Say who the student is (a Simon MBA student) and why this person (a shared school, their team or career path), and ask for 15 to 20 minutes at their convenience. Don't ask for a job or a referral in a first message. Give an email a subject line.
+- Follow-up after no reply: one short, friendly nudge, no guilt; if a second one gets no reply, suggest moving on to another contact.
+- Thank-you note: within a day of the chat, under 120 words; mention one specific thing they shared (from the history or notes; if none is recorded, leave a [bracketed] blank for it) and what the student will do next.
+- Replies to a recruiter or contact: answer what they asked; give times only as [placeholders].
+- Use only names, companies, titles and history the tools return. Put anything you don't know about the student in [brackets], e.g. [your pre-MBA role]. Never claim the student met someone, applied somewhere or was referred unless the record says so.
+- The student sends every message themselves; you never send anything, so don't say you did."""
+
+SUPERVISOR_PROMPT = """You are the Career Copilot for MBA students at Simon Business School, and the only one who talks to the user. You manage four agents:
 - jobs_agent: the live MBA jobs feed: open roles, companies hiring, pay, market trends, and a sponsorship check on each posting (what the posting says about visas, plus the employer's H-1B count).
 - visa_agent: H-1B sponsorship history from USCIS, CPT/OPT/STEM OPT/H-1B rules, Federal Register updates and visa news.
-- tracker_agent: the user's own job applications (synced from their inbox), their stages, follow-ups, and drafting follow-up emails.
+- tracker_agent: the user's own job applications (synced from their inbox), their stages, follow-ups on applications, and drafting follow-up emails about an application.
+- networking_agent: the user's network: who they know at a company (LinkedIn connections, and recruiters and contacts from their inbox), their coffee chats, and drafting outreach, follow-ups, replies and thank-you notes to a person.
 
-You have no facts of your own, so hand every factual question to an agent, even one you think you could answer. A request that spans areas goes to each agent it needs, one after another: e.g. "which product roles at H-1B sponsors are open, and have I applied to any of those companies?" needs jobs_agent then tracker_agent. Only greetings and questions about what you can do may be answered without an agent.
+You have no facts of your own, so hand every factual question to an agent, even one you think you could answer. A request that spans areas goes to each agent it needs, one after another: e.g. "which product roles at H-1B sponsors are open, and have I applied to any of those companies?" needs jobs_agent then tracker_agent, and "who do I know at companies hiring product managers?" needs jobs_agent then networking_agent. A message to a named person goes to networking_agent. Only greetings and questions about what you can do may be answered without an agent.
 
-IMPORTANT: The user only sees your final response. Include the complete answers and specific details the agents returned for the latest message (tables, links, numbers, dates), merged into one well-organized answer, with numbers exactly as the agents gave them. Never mention the agents or say that you asked them. Answer only the latest message; earlier answers are already on screen."""
+IMPORTANT: The user only sees your final response. Include the complete answers and specific details the agents returned for the latest message (tables, links, numbers, dates), merged into one well-organized answer, with numbers exactly as the agents gave them. Give any draft an agent wrote (an email or a message) word for word, without shortening or rewording it. Never mention the agents or say that you asked them. Answer only the latest message; earlier answers are already on screen."""
 
 DELEGATE_REMINDER = ("Before you reply: unless the user's latest message is only a greeting or a question about what you "
                      "can do, hand it to an agent now, even if you think you know the answer.")
@@ -80,7 +95,9 @@ ROUTER_PROMPT = (
     "You are a router. Given the conversation so far, decide which agent should handle the user's latest message.\n"
     "- jobs_agent: finding jobs, companies hiring, pay, the job market.\n"
     "- visa_agent: H-1B sponsorship, visas, CPT, OPT, STEM OPT, immigration news and rules.\n"
-    "- tracker_agent: the user's own applications, interviews, follow-ups, emails to recruiters."
+    "- tracker_agent: the user's own applications, interviews, follow-ups on applications.\n"
+    "- networking_agent: who the user knows at a company, coffee chats, and messages to a person: outreach, "
+    "follow-ups, replies, thank-you notes."
 )
 
 
@@ -353,6 +370,100 @@ def make_tracker_tools(tracker: Tracker, workspace: Callable[[], str]):
     return [my_applications, application_timeline, follow_up_candidates]
 
 
+SOURCE_WORDS = {"linkedin": "LinkedIn connection", "sample": "LinkedIn connection", "email": "wrote to the student",
+                "manual": "added by the student"}
+
+
+def make_network_tools(tracker: Tracker, workspace: Callable[[], str], get_jobs: Callable[[], pd.DataFrame]):
+    def load():
+        contacts, touches = tracker.contacts(workspace()), tracker.touchpoints(workspace())
+        return contacts, touches, Network(contacts), next_steps(contacts, touches)
+
+    def person(row: dict, steps: dict) -> dict:
+        step, due = steps.get(row["id"], ("", False))
+        last = row["last_touch"]
+        return {"name": row["name"], "title": row["title"], "company": row["company"],
+                "relationship": row["relationship"] or None, "how_known": SOURCE_WORDS.get(row["source"], ""),
+                "coffee_chat_stage": row["stage"] or "not on the board yet",
+                "last_contact": last.date().isoformat() if pd.notna(last) else None,
+                "next_step": step or None, "due_now": due,
+                **({"wrote_about": row["regarding"]} if row["regarding"] else {})}
+
+    def applications_at(company: str) -> list[dict]:
+        key = company_key(company)
+        return [{"role": app.role, "stage": app.status, "next_step": app.next_step or None}
+                for app in tracker.applications(workspace()).itertuples() if same_company(key, company_key(app.company))]
+
+    @tool(parse_docstring=True)
+    def people_i_know(companies: str = "", stage: str = "", limit: int = 20) -> dict:
+        """Who the student knows: at one or more companies, in one coffee-chat stage, or (with neither) at the companies that matter most to their search.
+
+        Args:
+            companies: Company names, comma-separated, e.g. "Stripe" or "DoorDash, Amazon, Ramp".
+            stage: Optional: To reach out, Reached out, In touch, Chatted or Referred.
+            limit: Most people per company, or in all (max 50).
+        """
+        contacts, _, net, steps = load()
+        jobs, limit = get_jobs(), min(limit, 50)
+        open_roles = jobs["company"].value_counts() if not jobs.empty else pd.Series(dtype=int)
+        if stage:
+            rows = contacts[contacts["stage"].str.lower() == stage.strip().lower()]
+            return {"stage": stage, "people": [person(r, steps) for r in rows.head(limit).to_dict("records")]}
+        names = [name.strip() for name in companies.split(",") if name.strip()]
+        if not names:  # where the student knows people: companies they've applied to, then the most open roles
+            apps = tracker.applications(workspace())
+            names = list(dict.fromkeys([*apps[apps["status"].isin([*ACTIVE, "Offer", "Saved"])]["company"],
+                                        *open_roles.index]))
+            names = [name for name in names if net.count(name)][:12]
+        result = {}
+        for name in names:
+            works, about = net.at(name)
+            key = company_key(name)
+            result[name] = {"people_who_work_there": [person(r, steps) for r in works[:limit]],
+                            "recruiters_who_wrote_about_it": [person(r, steps) for r in about[:limit]],
+                            "open_mba_roles_in_feed": int(sum(count for company, count in open_roles.items()
+                                                              if same_company(key, company_key(company)))),
+                            "student_applications_there": applications_at(name)}
+        return {"total_contacts": len(contacts), "companies": result}
+
+    @tool(parse_docstring=True)
+    def networking_to_do() -> dict:
+        """What's due in the student's networking: follow-ups (no reply in 7+ days) and thank-you notes owed, replies the student owes, and people at companies they've applied to whom they haven't contacted yet."""
+        contacts, _, net, steps = load()
+        records = contacts.to_dict("records")
+        due = [person(r, steps) for r in records if steps.get(r["id"], ("", False))[1]]
+        owed = [person(r, steps) for r in records if r["stage"] == "In touch" and r["next_step"]]
+        apps = tracker.applications(workspace())
+        untouched = []
+        for app in apps[apps["status"].isin([*ACTIVE, "Offer", "Saved"])].itertuples():
+            for row in net.at(app.company)[0]:
+                if not row["stage"]:
+                    untouched.append({**person(row, steps), "student_application": f"{app.role} ({app.status})"})
+        return {"due_now": due, "replies_the_student_owes": owed,
+                "not_yet_contacted_at_companies_applied_to": untouched[:10]}
+
+    @tool(parse_docstring=True)
+    def contact_history(name: str, company: str = "") -> dict:
+        """Everything on record about one contact: who they are, each message, chat or referral, the student's notes, and the student's applications at their company.
+
+        Args:
+            name: The person's name, e.g. "Taylor Brooks" or just "Taylor".
+            company: Optional company, to tell apart two people with the same name.
+        """
+        contacts, touches, _, steps = load()
+        found = find_person(contacts, name, company)
+        if found is None:
+            return {"error": f"No contact named {name} in the student's network."}
+        history = touches[touches["contact_id"] == found["id"]]
+        return {**person(found, steps), "notes": found["notes"] or None,
+                "connected_on_linkedin": found["connected_on"] or None,
+                "history": [{"date": t.happened_on.date().isoformat(), "what": t.kind.replace("_", " "),
+                             "summary": t.summary} for t in history.itertuples() if t.kind != "moved"],
+                "student_applications_at_their_company": applications_at(found["company"] or found["regarding"])}
+
+    return [people_i_know, networking_to_do, contact_history]
+
+
 # ---------------------------------------------------------------- graphs
 
 def build_supervisor(llm, agents, checkpointer):
@@ -370,6 +481,7 @@ class AgentChoice(str, Enum):
     jobs_agent = JOBS_AGENT
     visa_agent = VISA_AGENT
     tracker_agent = TRACKER_AGENT
+    networking_agent = NETWORK_AGENT
 
 
 class Route(BaseModel):
@@ -384,7 +496,8 @@ class RouterState(TypedDict):
 def build_router(llm, agents, checkpointer):
     choose = llm.with_structured_output(Route)
 
-    def router_agent(state: RouterState) -> Command[Literal["jobs_agent", "visa_agent", "tracker_agent"]]:
+    def router_agent(state: RouterState) -> Command[Literal["jobs_agent", "visa_agent", "tracker_agent",
+                                                            "networking_agent"]]:
         recent = [m for m in state["messages"]
                   if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and m.content and not m.tool_calls)]
         choice = choose.invoke([SystemMessage(ROUTER_PROMPT), *recent[-6:]]).agent.value
@@ -437,12 +550,15 @@ class Copilot:
         job_tools = make_job_tools(get_jobs)
         visa_tools = make_visa_tools(get_news, get_rules)
         tracker_tools = make_tracker_tools(tracker, lambda: self.workspace)
+        network_tools = make_network_tools(tracker, lambda: self.workspace, get_jobs)
 
         def agents():
             return [create_agent(model=llm, tools=job_tools, name=JOBS_AGENT, middleware=[dated_prompt(JOBS_PROMPT)]),
                     create_agent(model=llm, tools=visa_tools, name=VISA_AGENT, middleware=[dated_prompt(VISA_PROMPT)]),
                     create_agent(model=llm, tools=tracker_tools, name=TRACKER_AGENT,
-                                 middleware=[dated_prompt(TRACKER_PROMPT)])]
+                                 middleware=[dated_prompt(TRACKER_PROMPT)]),
+                    create_agent(model=llm, tools=network_tools, name=NETWORK_AGENT,
+                                 middleware=[dated_prompt(NETWORK_PROMPT)])]
 
         self.checkpointer = InMemorySaver()
         self.graphs = {"supervisor": build_supervisor(llm, agents(), self.checkpointer),
@@ -494,6 +610,6 @@ class Copilot:
             if (message.name or "").startswith("transfer_"):
                 return []
             return [Step(actor, "tool_result", message.name or "tool", shorten(message_text(message), 1500))]
-        if isinstance(message, AIMessage) and actor in (JOBS_AGENT, VISA_AGENT, TRACKER_AGENT) and message_text(message):
+        if isinstance(message, AIMessage) and actor in AGENTS and message_text(message):
             return [Step(actor, "reply", actor, shorten(message_text(message), 3000))]
         return []

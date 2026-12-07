@@ -133,11 +133,25 @@
     "body": "You started an application for Business Operations, Strategic Programs at Anthropic but haven't submitted it yet. Finish your application before the posting closes."
   },
   {
+    "id": "demo-20-duolingo-coffee-chat",
+    "days_ago": 3, "hours_ago": 2,
+    "sender": "Casey Kim <casey.kim@duolingo-mail.example>",
+    "subject": "Re: Simon MBA student - quick chat about BizOps at Duolingo?",
+    "body": "Hi Jordan,\n\nGreat to hear from a fellow Simon grad! I'd be happy to tell you about the Strategy and Business Operations team and what the work looks like day to day. Does Tuesday at 11:00 ET work for 20 minutes? Send me a calendar invite with a Zoom link and I'll accept it.\n\nBest,\nCasey\nSenior Manager, Business Operations, Duolingo"
+  },
+  {
     "id": "live-01-doordash-final",
     "live": true,
     "sender": "Priya at DoorDash <recruiting@doordash-careers.example>",
     "subject": "DoorDash final round: invitation to your superday",
     "body": "Hi Jordan,\n\nGreat news! The team loved your first round and would like to invite you to our final-round superday for the Associate, Strategy & Operations role: three back-to-back interviews, including a take-home case you'll present. We're targeting the week after next in our New York office.\n\nPriya\nRecruiting, DoorDash"
+  },
+  {
+    "id": "live-05-robinhood-referral",
+    "live": true,
+    "sender": "Dana Whitfield <dana.whitfield@robinhood-mail.example>",
+    "subject": "Referred you for the Investor Relations role",
+    "body": "Hi Jordan,\n\nIt was great talking last week, and thanks for the kind note. I've submitted a referral for you for the Senior Manager, Investor Relations role, so our recruiting team should reach out soon. Happy to help you prepare once you hear from them.\n\nGood luck!\nDana\nManager, Investor Relations, Robinhood"
   },
   {
     "id": "live-02-duolingo-case",

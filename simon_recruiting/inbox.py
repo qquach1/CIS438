@@ -19,21 +19,24 @@ from email.utils import parsedate_to_datetime
 from config import DEMO_INBOX_FILE
 from jobs import plain_text
 
-# A cheap first pass before any AI: does this email look like it's about a job application at all?
+# A cheap first pass before any AI: does this email look like it's about a job application, or networking, at all?
 JOB_HINTS = re.compile(
     r"appl(y|ied|ying|ication)|candida(te|cy)|interview|assessment|hirevue|codesignal|offer|recruit|talent"
     r"|hiring|position|your (resume|profile)|next steps|greenhouse|lever\.co|workday|icims|ashby|smartrecruiters"
-    r"|taleo|successfactors|jobvite|linkedin|indeed", re.I)
+    r"|taleo|successfactors|jobvite|linkedin|indeed"
+    r"|coffee chat|informational|referr(al|ed)|introduc(e|tion)|\bintro\b|networking|\balum|\bmba\b", re.I)
 
 IMAP_HOSTS = {"gmail.com": "imap.gmail.com", "googlemail.com": "imap.gmail.com", "outlook.com": "outlook.office365.com",
               "hotmail.com": "outlook.office365.com", "live.com": "outlook.office365.com",
               "yahoo.com": "imap.mail.yahoo.com", "icloud.com": "imap.mail.me.com", "me.com": "imap.mail.me.com"}
 # Gmail runs this search itself (X-GM-RAW takes Gmail's search-box syntax), so only matching emails are downloaded.
-# LinkedIn and Indeed send far more alerts than application emails, so only their application senders count.
+# LinkedIn and Indeed send far more alerts than application emails, so only their application senders count. The
+# second half of the subject words finds networking: recruiters' outreach, replies to coffee-chat requests, referrals.
 GMAIL_QUERY = ('newer_than:{days}d -category:promotions (subject:(application OR applying OR applied OR candidacy OR '
-               'interview OR assessment OR offer OR "next steps") OR from:(greenhouse OR lever OR myworkday OR '
-               'workday OR icims OR ashbyhq OR smartrecruiters OR jobvite OR taleo OR jobs-noreply@linkedin.com OR '
-               'indeedapply@indeed.com))')
+               'interview OR assessment OR offer OR "next steps" OR "coffee chat" OR coffee OR "quick chat" OR '
+               'informational OR referral OR referred OR intro OR introduction OR opportunity OR MBA) OR '
+               'from:(greenhouse OR lever OR myworkday OR workday OR icims OR ashbyhq OR smartrecruiters OR jobvite OR '
+               'taleo OR jobs-noreply@linkedin.com OR indeedapply@indeed.com))')
 
 
 class LoginRefused(imaplib.IMAP4.error):
