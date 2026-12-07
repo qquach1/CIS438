@@ -40,6 +40,9 @@ flowchart LR
 - `email_agent.py` is a `StateGraph`. The router node classifies each email into one of 8 categories with
   structured output and returns `Command(goto=...)` to send it to a specialist node.
 - Emails are triaged in parallel with `graph.batch(..., max_concurrency=6)`, then applied oldest first.
+- Every visitor's demo inbox holds the same emails, so the router reads each of them once per server and day
+  and every visitor gets its decisions (`app_data.read_emails`). Emails from a connected inbox, or pasted in,
+  are read for their visitor alone.
 - Plain code, not the LLM, writes to the database (`tracker.apply_decision`). It matches the email to an
   application by company and the closest role title (rapidfuzz), and never moves an application backwards.
 - Networking mail (a recruiter reaching out, an alum's reply, an introduction, a referral) goes to the contact
@@ -122,8 +125,8 @@ the weekly brief counts both groups.
 |---|---|---|
 | Public job-board APIs of the 77 employers in `companies.py`: 61 on Greenhouse, 11 on Ashby, 4 on Lever, and amazon.jobs' search | Jobs of the Week | Refreshed every 6 hours by a separate background process, so pages stay quick while it runs. A saved snapshot (`data/jobs_snapshot.json.gz`) shows instantly meanwhile. |
 | [USCIS H-1B Employer Data Hub](https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub), FY2019–FY2022 | H-1B lookup, rankings, sponsor badges | Built once into `data/h1b_employers.csv.gz` (118,140 employers). FY2022 is the latest complete year USCIS publishes. |
-| [Federal Register API](https://www.federalregister.gov/developers/documentation/api/v1) | Official rules and notices on OPT, CPT, F-1 and H-1B | Cached for 6 hours |
-| Google News RSS | Visa headlines | Cached for 1 hour |
+| [Federal Register API](https://www.federalregister.gov/developers/documentation/api/v1) | Official rules and notices on OPT, CPT, F-1 and H-1B | Cached for 6 hours, then refreshed in the background |
+| Google News RSS | Visa headlines | Cached for 1 hour, then refreshed in the background |
 | JSearch on RapidAPI (optional) | LinkedIn and Indeed listings through Google for Jobs | Only with `JSEARCH_API_KEY` |
 
 LinkedIn and Indeed have no public job APIs and forbid scraping, so the app uses employers' own job boards, which
@@ -138,6 +141,9 @@ cd simon_recruiting
 pip install -r requirements.txt
 streamlit run st_recruiting.py
 ```
+
+The app doesn't reload code you change while it runs (`.streamlit/config.toml` says why), so restart it after
+an edit, or start it with `streamlit run st_recruiting.py --server.fileWatcherType auto` while you work on it.
 
 The app looks for `OPENAI_API_KEY` in a `.env` file in this folder or any folder above it, for example:
 
@@ -168,10 +174,14 @@ Optional settings, also read from `.env` or Streamlit secrets:
 
 5. Deploy. Community Cloud installs `simon_recruiting/requirements.txt`, and the theme in
    `simon_recruiting/.streamlit/config.toml` applies automatically.
+6. After you push a change, reboot the app (**⋮ → Reboot app** on share.streamlit.io) to load it. The app
+   doesn't watch its own code, which would slow every visitor's first page.
 
-Before a demo, open the app a few minutes early. Community Cloud puts idle apps to sleep, and the first visit
-loads the data and writes the AI briefs, which takes about 30 seconds. Later visits are fast because those
-results are cached.
+Before a demo, open the app a few minutes early. Community Cloud puts idle apps to sleep. When it wakes, the
+server loads the pages and the H-1B data, fetches the news, writes both AI briefs and reads the demo inbox in
+the background while the first visitor reads the title page, which takes about 30 seconds. A page opened
+sooner waits only for what it needs. After that, pages open in about a second. When the news or an AI brief
+goes out of date, visitors see the last one while a new one is fetched or written in the background.
 
 ## Connecting a real inbox
 

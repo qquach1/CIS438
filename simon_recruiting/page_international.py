@@ -95,19 +95,27 @@ def whats_changing(rules: list[dict], headlines: list[dict]):
             f'target="_blank">{esc(rule["title"])}</a></div><div class="meta">{esc(rule["date"])} · '
             f'{esc(", ".join(rule["agencies"][:2]))}</div></div>' for i, rule in enumerate(rules)) + "</div>")
     with right, st.container(border=True, key="card-news"):
-        st.html(label("In the news", "newspaper", "Headlines from the past 30 days, via Google News"))
-        topics = st.pills("Topics", list(TOPICS), selection_mode="multi", label_visibility="collapsed",
-                          key="news_topics")
-        shown = [h for h in headlines if not topics or set(topics) & set(h["topics"])]
-        st.caption(f"{len(shown)} headlines" + (" on these topics." if topics else "."))
-        items = "".join(
-            f'<div class="sch-news"><a href="{esc(h["link"])}" target="_blank">{esc(h["title"])}</a>'
-            f'<div class="meta">{esc(h["source"])} · {ago(h["published"])} · {" · ".join(map(esc, h["topics"]))}'
-            f'</div></div>' for h in shown[:25])
-        st.html(f'<div class="sch-scroll">{items}</div>')
+        news_card(headlines)
     return brief_slot
 
 
+# The cards with their own inputs are fragments: changing an input redraws only that card, not the whole page.
+
+@st.fragment
+def news_card(headlines: list[dict]):
+    st.html(label("In the news", "newspaper", "Headlines from the past 30 days, via Google News"))
+    topics = st.pills("Topics", list(TOPICS), selection_mode="multi", label_visibility="collapsed",
+                      key="news_topics")
+    shown = [h for h in headlines if not topics or set(topics) & set(h["topics"])]
+    st.caption(f"{len(shown)} headlines" + (" on these topics." if topics else "."))
+    items = "".join(
+        f'<div class="sch-news"><a href="{esc(h["link"])}" target="_blank">{esc(h["title"])}</a>'
+        f'<div class="meta">{esc(h["source"])} · {ago(h["published"])} · {" · ".join(map(esc, h["topics"]))}'
+        f'</div></div>' for h in shown[:25])
+    st.html(f'<div class="sch-scroll">{items}</div>')
+
+
+@st.fragment
 def sponsor_lookup():
     st.html(label("Look up an employer", "search", "Its H-1B approvals by fiscal year, from USCIS"))
     name = st.text_input("Employer", value="DoorDash", placeholder="e.g. McKinsey, Amazon, Wegmans",
@@ -156,6 +164,7 @@ def pretty_employer(name: str) -> str:
     return name.replace(".Com", ".com")
 
 
+@st.fragment
 def sponsor_rankings():
     st.html(label("Top sponsors of new H-1Bs", "leaderboard", f"Initial approvals in FY{h1b.LATEST_YEAR}"))
     left, right = st.columns(2)
@@ -241,8 +250,8 @@ VISA_COLUMNS = {
     "said": st.column_config.TextColumn("What the posting says about visas", width="large")}
 
 
-def sponsor_friendly_jobs():
-    jobs = this_week(job_feed().jobs(), 14)
+def sponsor_friendly_jobs(jobs: pd.DataFrame):
+    """jobs: the feed's last 14 days."""
     friendly = (jobs[jobs["visa"].isin(LIKELY_TO_SPONSOR)].assign(visa_rank=lambda f: f["visa"].map(rank))
                 .sort_values(["visa_rank", "h1b_initial", "score"], ascending=[True, False, False]))
     ruled_out = jobs[jobs["visa"].isin(RULED_OUT)]
@@ -297,8 +306,7 @@ def basics():
 
 
 def render():
-    jobs = job_feed().jobs()
-    recent = this_week(jobs, 14)
+    recent = this_week(job_feed().jobs(), 14)
     rules, headlines = federal_register(), visa_news()
     open_comments = sum(1 for r in rules if r.get("comments_close") and date.fromisoformat(r["comments_close"]) >= date.today())
     st.html(page_header("International Hub", "What's changing for F-1 students, which employers sponsor H-1B visas "
@@ -308,7 +316,7 @@ def render():
         ("campaign", "amber", f"{open_comments}", "Open for public comment", "you can still weigh in"),
         ("verified", "green", f"{int(recent['visa'].isin(LIKELY_TO_SPONSOR).sum()):,}", "Roles likely to sponsor",
          "MBA roles from the last 14 days"),
-        ("domain", "blue", f"{h1b.load()['key'].nunique():,}", "Employers in USCIS data",
+        ("domain", "blue", f"{h1b.employer_count():,}", "Employers in USCIS data",
          "H-1B records, FY2019–FY2022")]))
     st.html(callout("General information, not legal advice. For decisions about your own status, talk to an "
                     "immigration attorney or the", "International Services Office", "https://iso.rochester.edu/"))
@@ -329,7 +337,7 @@ def render():
                    "as downloadable files (its FY2023 file covers only part of that year). Approvals and denials are "
                    "counted by the fiscal year USCIS decided them.")
     with tabs[2]:
-        sponsor_friendly_jobs()
+        sponsor_friendly_jobs(recent)
     with tabs[3]:
         basics()
     if rules or headlines:  # last, so every tab is on screen while the AI writes

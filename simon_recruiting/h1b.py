@@ -4,7 +4,11 @@ USCIS counts petitions it decided in each fiscal year (FY2022 = Oct 2021 to Sep 
 - initial: new employment, usually a first H-1B, e.g. after OPT. This is the number that matters most
   to a student looking for a sponsor.
 - continuing: extensions and changes for people already on an H-1B with that employer.
+
+The data doesn't change while the app runs, so lookups and rankings are cached, for the pages and the Copilot alike.
+Each caller gets its own copy of a cached result, so changing it can't change what the next caller gets.
 """
+import copy
 from functools import lru_cache
 
 import pandas as pd
@@ -38,6 +42,12 @@ def load() -> pd.DataFrame:
 
 
 @lru_cache(maxsize=1)
+def employer_count() -> int:
+    """How many employers (USCIS names, grouped by key) the data covers."""
+    return int(load()["key"].nunique())
+
+
+@lru_cache(maxsize=1)
 def _keys_by_first_word() -> dict[str, list[str]]:
     index: dict[str, list[str]] = {}
     for key in load()["key"].drop_duplicates():
@@ -59,12 +69,17 @@ def keys_for(patterns: tuple[str, ...]) -> list[str]:
 
 def find_keys(name: str, limit: int = 8) -> list[str]:
     """Employer keys for a free-text company name, biggest sponsors first."""
+    return list(_find_keys(name, limit))
+
+
+@lru_cache(maxsize=1024)
+def _find_keys(name: str, limit: int) -> tuple[str, ...]:
     employer = next((e for e in EMPLOYERS if employer_key(e.name) == employer_key(name)), None)
     if employer and employer.h1b:
-        return keys_for(employer.h1b)
+        return tuple(keys_for(employer.h1b))
     query = employer_key(name)
     if len(query) < 2:
-        return []
+        return ()
     totals = _totals()
     keys = totals.index.to_series()
     longer = keys.str.startswith(query + " ")
@@ -85,7 +100,7 @@ def find_keys(name: str, limit: int = 8) -> list[str]:
         found = process.extract(query, heads, scorer=fuzz.ratio, limit=limit * 3, score_cutoff=85)
         best = max((score for _, score, _ in found), default=0)
         hits = totals[[key for _, score, key in found if score >= best - 1]]
-    return hits.sort_values(ascending=False).head(limit).index.tolist()
+    return tuple(hits.sort_values(ascending=False).head(limit).index)
 
 
 SAME_COMPANY_WORDS = {"AND", "SERVICES", "SERVICE", "BANK", "USA", "US", "AMERICA", "AMERICAS", "NORTH", "HOLDINGS",
@@ -99,6 +114,11 @@ def _totals() -> pd.Series:
 
 def history(keys: list[str]) -> pd.DataFrame:
     """Approvals and denials per fiscal year, summed over the given employer keys (every year present)."""
+    return _history(tuple(keys)).copy()
+
+
+@lru_cache(maxsize=1024)
+def _history(keys: tuple[str, ...]) -> pd.DataFrame:
     rows = load()[load()["key"].isin(keys)]
     table = rows.groupby("fiscal_year")[["initial_approvals", "initial_denials", "continuing_approvals",
                                          "continuing_denials", "approvals", "denials"]].sum()
@@ -110,6 +130,11 @@ def history(keys: list[str]) -> pd.DataFrame:
 
 def sponsor_profile(name: str) -> dict:
     """What USCIS's records say about one company's H-1B sponsorship, for the app and the copilot."""
+    return copy.deepcopy(_sponsor_profile(name))
+
+
+@lru_cache(maxsize=1024)
+def _sponsor_profile(name: str) -> dict:
     keys = find_keys(name)
     if not keys:
         return {"company": name, "found": False,
@@ -136,18 +161,20 @@ def sponsor_profile(name: str) -> dict:
 
 @lru_cache(maxsize=1)
 def employer_sponsorship() -> pd.DataFrame:
-    """For every employer in the jobs feed: FY2022 H-1B approvals, initial approvals and the trend since FY2019."""
-    rows = []
-    for employer in EMPLOYERS:
-        table = history(keys_for(employer.h1b)) if employer.h1b else None
-        if table is None:
-            continue
-        by_year = table.set_index("fiscal_year")
-        rows.append({"company": employer.name,
-                     "h1b_approvals": int(by_year.at[LATEST_YEAR, "approvals"]),
-                     "h1b_initial": int(by_year.at[LATEST_YEAR, "initial_approvals"]),
-                     "h1b_trend": [int(by_year.at[year, "approvals"]) for year in YEARS]})
-    return pd.DataFrame(rows)
+    """For every employer in the jobs feed: FY2022 H-1B approvals, initial approvals and the trend since FY2019.
+    One pass over the data for all of them (a lookup per employer took seconds, at every server start)."""
+    names = [employer.name for employer in EMPLOYERS if employer.h1b]
+    owners = pd.DataFrame([(employer.name, key) for employer in EMPLOYERS if employer.h1b
+                           for key in keys_for(employer.h1b)], columns=["company", "key"])
+    rows = load()[["key", "fiscal_year", "approvals", "initial_approvals"]].merge(owners, on="key")
+    sums = rows.groupby(["company", "fiscal_year"])[["approvals", "initial_approvals"]].sum()
+
+    def by_year(column: str) -> pd.DataFrame:  # a row per employer, a column per fiscal year; 0 where none
+        return sums[column].unstack(fill_value=0).reindex(index=names, columns=list(YEARS), fill_value=0).astype(int)
+
+    approvals, initial = by_year("approvals"), by_year("initial_approvals")
+    return pd.DataFrame({"company": names, "h1b_approvals": approvals[LATEST_YEAR].tolist(),
+                         "h1b_initial": initial[LATEST_YEAR].tolist(), "h1b_trend": approvals.to_numpy().tolist()})
 
 
 def sponsor_tier(approvals: int) -> str:
@@ -162,6 +189,11 @@ def sponsor_tier(approvals: int) -> str:
 
 def top_sponsors(industry: str = "", state: str = "", year: int = LATEST_YEAR, limit: int = 15) -> pd.DataFrame:
     """The employers with the most initial H-1B approvals (new hires, the ones open to students) in a year."""
+    return _top_sponsors(industry, state, year, limit).copy()
+
+
+@lru_cache(maxsize=256)
+def _top_sponsors(industry: str, state: str, year: int, limit: int) -> pd.DataFrame:
     rows = load()[load()["fiscal_year"] == year]
     if industry:
         rows = rows[rows["industry"].str.contains(industry, case=False, regex=False)]
@@ -176,12 +208,23 @@ def top_sponsors(industry: str = "", state: str = "", year: int = LATEST_YEAR, l
 
 def national_trend() -> pd.DataFrame:
     """All employers, per fiscal year: initial and continuing approvals, and the initial denial rate."""
+    return _national_trend().copy()
+
+
+@lru_cache(maxsize=1)
+def _national_trend() -> pd.DataFrame:
     table = load().groupby("fiscal_year")[["initial_approvals", "initial_denials", "continuing_approvals"]].sum()
     table["initial_denial_rate"] = table["initial_denials"] / (table["initial_approvals"] + table["initial_denials"])
     return table.reset_index()
 
 
 def industry_trend(industries: list[str]) -> pd.DataFrame:
+    """Initial approvals per fiscal year in each of the given industries."""
+    return _industry_trend(tuple(industries)).copy()
+
+
+@lru_cache(maxsize=32)
+def _industry_trend(industries: tuple[str, ...]) -> pd.DataFrame:
     rows = load()[load()["industry"].isin(industries)]
     return rows.groupby(["fiscal_year", "industry"])["initial_approvals"].sum().reset_index()
 

@@ -8,6 +8,21 @@
 [client]
 toolbarMode = "viewer"  # no Deploy button or developer menu items in the demo
 
+[runner]
+# Streamlit collects garbage after every run by default, a full pass over every Python object in the server. With
+# pandas, Altair and LangChain loaded that takes 0.3-0.5 s, and it holds up the run's last content (a fragment's,
+# all of it) until it's done. Python still collects garbage on its own as it goes.
+postScriptGC = false
+
+[server]
+# After every run Streamlit checks whether the code changed, so it can reload it. On a visitor's first run, and
+# on any run after more modules were loaded (as they are while the warm-up loads the pages), the check walks all
+# 3,000-odd modules in the server: 1-2.5 s measured on Windows, and no visitor's page gets any content meanwhile.
+# So the code isn't watched: after changing it, restart the server, or reboot the app on Community Cloud.
+# Secrets are still reloaded when they change. To reload the code as you edit it, start the app with
+# streamlit run st_recruiting.py --server.fileWatcherType auto
+fileWatcherType = "none"
+
 # ------------------------------------------------------------------ shared by both themes
 [theme]
 # The University of Rochester's brand fonts (brand.rochester.edu/visual-identity/typography): Inter for text, and
