@@ -40,7 +40,8 @@ def load_app_pages() -> None:
 def warm_up() -> threading.Event:
     """Starts loading the app pages, then the H-1B table, in a background thread (once per server). The returned
     event is set when it's done. A page opened sooner waits for the modules it imports (Python lets one thread import
-    a module at a time)."""
+    a module at a time). Then it fetches the news, writes the AI briefs and reads the demo inbox, which take seconds
+    more (app_data.prefetch)."""
     ready = threading.Event()
 
     def load():
@@ -52,6 +53,11 @@ def warm_up() -> threading.Event:
             pass
         finally:
             ready.set()
+        try:
+            import app_data
+            app_data.prefetch()
+        except Exception:
+            pass
 
     threading.Thread(target=load, name="warm-up", daemon=True).start()
     return ready

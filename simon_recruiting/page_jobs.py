@@ -1,13 +1,10 @@
 """📈 Jobs of the Week: the MBA job market from ~80 employers' job boards, ranked by MBA fit."""
-import json
-
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-from app_data import cached_jobs_brief, job_feed, network, tracker, workspace
+from app_data import ai_jobs_brief, job_feed, network, tracker, workspace
 from companies import EMPLOYERS
-from copilot import market_stats
 from feed import this_week
 from jobs import FUNCTIONS, US_STATES, state_of
 from network import Network, known_chip_text
@@ -169,13 +166,13 @@ def render():
     brief_slot = st.container()  # filled last, so the jobs show while the AI writes its brief
     listing(jobs, feed, network())
     with brief_slot:
-        ai_brief(market_stats(week, 7, total_feed=len(jobs)))
+        ai_brief(jobs)
 
 
-def ai_brief(stats: dict):
+def ai_brief(jobs: pd.DataFrame):
     try:
         with st.spinner("Writing this week's AI brief…"):
-            brief = cached_jobs_brief(json.dumps(stats, sort_keys=True, default=str))
+            brief = ai_jobs_brief(jobs)
         with st.container(key="brief_jobs"):
             st.html(brief_header("This week in MBA recruiting"))
             st.markdown(brief.replace("$", r"\$"))

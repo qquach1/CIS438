@@ -3,10 +3,11 @@
 - Google News RSS search: recent coverage from news outlets, universities and immigration law firms
 - Federal Register API: the government's official proposed rules, final rules and notices, with
   comment deadlines (https://www.federalregister.gov/developers/documentation/api/v1)
-Neither needs an API key.
+Neither needs an API key. Each runs four searches, at the same time, since each one waits seconds on the network.
 """
 import re
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -49,14 +50,22 @@ def google_news(query: str, days: int = 30, limit: int = 40) -> list[dict]:
     return items[:limit]
 
 
+def in_parallel(fetch, items: list) -> list:
+    """fetch(item) for each item, all at once; results in the items' order."""
+    with ThreadPoolExecutor(max_workers=len(items) or 1, thread_name_prefix="news") as pool:
+        return list(pool.map(fetch, items))
+
+
 def visa_news(days: int = 30, per_topic: int = 25) -> list[dict]:
     """Recent headlines on every topic, newest first, each tagged with the topics it's about."""
-    seen, merged = set(), []
-    for topic, (query, _) in TOPICS.items():
+    def search(query: str) -> list[dict]:
         try:
-            found = google_news(query, days, per_topic)
+            return google_news(query, days, per_topic)
         except (requests.RequestException, ET.ParseError):
-            continue
+            return []
+
+    seen, merged = set(), []
+    for topic, found in zip(TOPICS, in_parallel(search, [query for query, _ in TOPICS.values()])):
         for item in found:
             key = re.sub(r"\W+", " ", item["title"].lower()).strip()
             if key in seen:
@@ -73,8 +82,8 @@ def visa_news(days: int = 30, per_topic: int = 25) -> list[dict]:
 def federal_register(limit: int = 12, since_days: int = 365) -> list[dict]:
     """The latest official rules and notices on student work authorization and H-1B, newest first."""
     since = (datetime.now(timezone.utc) - timedelta(days=since_days)).date().isoformat()
-    documents = {}
-    for term in FEDERAL_REGISTER_TERMS:
+
+    def search(term: str) -> list[dict]:
         try:
             resp = requests.get("https://www.federalregister.gov/api/v1/documents.json", headers=HEADERS,
                                 timeout=20, params={
@@ -83,9 +92,13 @@ def federal_register(limit: int = 12, since_days: int = 365) -> list[dict]:
                                     "fields[]": ["title", "type", "abstract", "publication_date", "html_url",
                                                  "comments_close_on", "agencies", "document_number"]})
             resp.raise_for_status()
-        except requests.RequestException:
-            continue
-        for doc in resp.json().get("results", []):
+            return resp.json().get("results", [])
+        except (requests.RequestException, ValueError):  # ValueError: a reply that isn't JSON
+            return []
+
+    documents = {}
+    for results in in_parallel(search, list(FEDERAL_REGISTER_TERMS)):
+        for doc in results:
             agencies = [a.get("name") or a.get("raw_name", "") for a in doc.get("agencies") or []]
             documents[doc["document_number"]] = {
                 "title": doc["title"], "type": doc["type"], "date": doc["publication_date"],

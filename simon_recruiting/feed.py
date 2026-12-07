@@ -46,6 +46,7 @@ class JobFeed:
         # Greenhouse descriptions and the AI's sponsorship verdicts, kept from one refresh to the next so each
         # refresh only fetches and reads what's new
         self._caches = {"details": {}, "verdicts": {}}
+        self._jobs: tuple[pd.DataFrame, pd.DataFrame] | None = None  # (frame, its jobs()), worked out once per frame
 
     @property
     def stale(self) -> bool:
@@ -74,8 +75,12 @@ class JobFeed:
             self.refreshing = False
 
     def jobs(self) -> pd.DataFrame:
-        """The feed with each employer's H-1B record and each posting's sponsorship status attached."""
-        return with_sponsorship(self.frame)
+        """The feed with each employer's H-1B record and each posting's sponsorship status attached. Every page and
+        the Copilot ask for it, so it's worked out once per refresh; each caller gets its own (shallow) copy."""
+        frame, done = self.frame, self._jobs
+        if done is None or done[0] is not frame:
+            done = self._jobs = (frame, with_sponsorship(frame))
+        return done[1].copy(deep=False)
 
 
 def refresh_in_child_process(caches: dict) -> tuple[pd.DataFrame, dict, dict]:
@@ -118,20 +123,16 @@ def _sponsorship_for(company: str) -> tuple[int, int]:
 def with_sponsorship(frame: pd.DataFrame) -> pd.DataFrame:
     frame = frame.copy()
     known = h1b.employer_sponsorship().set_index("company")
-    approvals, initial = [], []
-    for company in frame["company"]:
-        if company in known.index:
-            approvals.append(int(known.at[company, "h1b_approvals"]))
-            initial.append(int(known.at[company, "h1b_initial"]))
-        else:  # e.g. an employer found through JSearch
-            total, new = _sponsorship_for(company)
-            approvals.append(total)
-            initial.append(new)
-    frame["h1b_approvals"], frame["h1b_initial"] = approvals, initial
+    approvals = frame["company"].map(known["h1b_approvals"])
+    initial = frame["company"].map(known["h1b_initial"])
+    others = {company: _sponsorship_for(company)  # e.g. employers found through JSearch
+              for company in frame.loc[approvals.isna(), "company"].unique()}
+    frame["h1b_approvals"] = approvals.fillna(frame["company"].map({c: n for c, (n, _) in others.items()})).astype(int)
+    frame["h1b_initial"] = initial.fillna(frame["company"].map({c: n for c, (_, n) in others.items()})).astype(int)
     frame["sponsor"] = frame["h1b_approvals"].map(h1b.sponsor_tier)
     # The posting's own words first; the employer's record only for postings that don't say
     verdicts = frame["visa_posting"] if "visa_posting" in frame else [sponsorship.NOT_STATED] * len(frame)
-    frame["visa"] = [sponsorship.status(verdict, n) for verdict, n in zip(verdicts, approvals)]
+    frame["visa"] = [sponsorship.status(verdict, int(n)) for verdict, n in zip(verdicts, frame["h1b_approvals"])]
     # ...and for those, whether the same employer's other postings rule sponsorship out
     ruled_out = frame["visa"].isin(sponsorship.RULED_OUT).groupby(frame["company"]).transform("sum")
     postings = frame.groupby("company")["company"].transform("size")
