@@ -1,22 +1,23 @@
 # 🎓 Simon Career Hub
 
 An MBA recruiting platform for Simon Business School students, built for CIS438. It puts the week's best MBA
-jobs, H-1B sponsorship data and visa news, and an application tracker that updates itself from your inbox in
-one Streamlit app, with LangGraph agents doing the reading and routing.
+jobs, H-1B sponsorship data and visa news, an application tracker that updates itself from your inbox, and a
+networking tracker for coffee chats in one Streamlit app, with LangGraph agents doing the reading and routing.
 
 > A student project. Not affiliated with the University of Rochester or Simon Business School. Visa information
 > is general, not legal advice.
 
 ## What's in it
 
-The app opens on a title page that sums up the hub in one sentence and links to each of its four pages:
+The app opens on a title page that sums up the hub in one sentence and links to each of its five pages:
 
 | Page | What it does | The AI part |
 |---|---|---|
 | **Jobs of the Week** | MBA-track roles from 77 employers' job boards, ranked by an MBA-fit score (asks for an MBA, MBA internship, core function, level, recency), with a sponsorship check on every posting, filters for visa holders, charts and Apply / Save buttons. | The **sponsorship check** reads what each posting says about visas (below), and a weekly brief is written from the feed's numbers (`gpt-4.1-mini`). |
 | **International Hub** | What's changing for F-1 students (Federal Register rules with comment deadlines, Google News), an H-1B lookup for any employer, top sponsors by industry and state, national trends, MBA roles likely to sponsor (and the postings that rule it out, in their own words), and CPT / OPT / STEM OPT / H-1B basics with official links. | A cited brief on recent rule changes (`gpt-4.1`). Code checks each rule's comment deadline and whether it names students, so the model can't call a closed comment period open or stretch a rule to cover OPT. |
 | **Application Tracker** | A Kanban board (Saved → Applied → Assessment → Interview → Offer / Rejected) that fills itself from email. Use the demo inbox ("Jordan", a made-up student) or connect a real inbox over IMAP. | A **LangGraph router** reads every email (below). |
-| **Career Copilot** | A chat over all of the above: *"Which product roles this week are likely to sponsor an H-1B?"*, *"Does DoorDash sponsor, and where does my application stand?"*, *"Draft a follow-up for my oldest application."* | Three tool-using agents (jobs, visas, tracker), coordinated by a **LangGraph supervisor** or a **router**. You can switch between them in the app. |
+| **Networking** | Your LinkedIn connections (imported from LinkedIn's own export) and the people your inbox brings in, matched to companies, so job cards and tracker cards say *"You know 2 people at Stripe"*. A coffee-chat board (To reach out → Reached out → In touch → Chatted → Referred) shows when a follow-up or a thank-you note is due. | The email router's **networking route** adds a recruiter, an alum's reply or a referral to the board, or moves them along. The Copilot's networking agent drafts outreach and thank-you notes. |
+| **Career Copilot** | A chat over all of the above: *"Which product roles this week are likely to sponsor an H-1B?"*, *"Does DoorDash sponsor, and where does my application stand?"*, *"Who do I know at companies hiring for strategy & operations?"*, *"Draft a thank-you note for my last coffee chat."* | Four tool-using agents (jobs, visas, tracker, networking), coordinated by a **LangGraph supervisor** or a **router**. You can switch between them in the app. |
 
 ## How the AI works
 
@@ -29,17 +30,49 @@ flowchart LR
     B --> C{Router LLM<br/>structured output}
     C -->|application received| D[New-application extractor]
     C -->|assessment, interview,<br/>offer, rejection| E[Status-update extractor]
-    C -->|alerts, outreach, not job| I
+    C -->|networking: outreach,<br/>replies, referrals| N[Contact extractor]
+    C -->|alerts, not job| I
     D --> T[(Tracker, SQLite)]
     E --> T
+    N --> T
 ```
 
-- `email_agent.py` is a `StateGraph`. The router node classifies each email into one of 7 categories with
+- `email_agent.py` is a `StateGraph`. The router node classifies each email into one of 8 categories with
   structured output and returns `Command(goto=...)` to send it to a specialist node.
 - Emails are triaged in parallel with `graph.batch(..., max_concurrency=6)`, then applied oldest first.
 - Plain code, not the LLM, writes to the database (`tracker.apply_decision`). It matches the email to an
   application by company and the closest role title (rapidfuzz), and never moves an application backwards.
+- Networking mail (a recruiter reaching out, an alum's reply, an introduction, a referral) goes to the contact
+  extractor, which pulls out the person, their company and title, and what they asked for. Code adds them to
+  the network or moves them along the coffee-chat board, and a referral also adds *Referred by …* to the
+  matching application. Recruiters who sign an application email join the network too.
 - Every decision is logged under **AI activity**. Use **Timeline** to fix a stage by hand.
+
+### Networking tracker (Networking, Jobs of the Week, Application Tracker)
+
+LinkedIn doesn't let other apps read a member's connections. Its
+[Connections API](https://learn.microsoft.com/en-us/linkedin/shared/integrations/people/connections-api) is
+open only to approved partners, and its
+[member data portability API](https://learn.microsoft.com/en-us/linkedin/dma/member-data-portability/member-data-portability-member)
+only to members in the EU, EEA and Switzerland. Every member can
+[download a copy of their data](https://www.linkedin.com/help/linkedin/answer/50191), so the app imports that
+(`network.py`):
+
+1. **Import.** Upload the ZIP LinkedIn emails you, or the `Connections.csv` inside it. Only that file is read,
+   email addresses in it aren't kept, and profile links are kept only if they point to `linkedin.com/in/`.
+   Importing again adds new connections and updates the rest, who keep their history.
+2. **Match to companies.** Names are normalized the same way as the H-1B data (no punctuation or legal
+   suffixes), with a few aliases such as AWS → Amazon. One name counts as another only if it is the same, or
+   the other plus more words, so *Amazon Web Services* counts as Amazon but *Metabase* doesn't count as Meta.
+   Job cards, tracker cards and the jobs table show who you know at each company, and the **I know someone**
+   filter keeps only those roles.
+3. **Keep it current.** The email router's networking route adds the people who write to you and moves them
+   along the board; you can also log a message, a chat or a thank-you by hand. Code, not the AI, moves people,
+   never backwards, and works out what's next: a follow-up after 7 days without a reply, a thank-you note after
+   a chat or a referral.
+
+The demo starts with Jordan's sample network (`data/demo_network.json`, 36 made-up people). Two demo emails
+move people along: a reply that sets up a coffee chat, and (under **Simulate new mail**) a referral.
 
 ### Sponsorship check (Jobs of the Week, International Hub, Copilot)
 
@@ -78,6 +111,8 @@ the weekly brief counts both groups.
   - jobs agent: `search_jobs`, `job_market_summary`
   - visa agent: `h1b_sponsor_history`, `top_h1b_sponsors`, `visa_updates`
   - tracker agent: `my_applications`, `application_timeline`, `follow_up_candidates`
+  - networking agent: `people_i_know`, `networking_to_do`, `contact_history`. It drafts outreach, follow-ups,
+    replies and thank-you notes from what's on record; you send them yourself.
 - An `InMemorySaver` checkpointer keeps the conversation, so follow-ups like *"do they sponsor?"* work.
 - Turn on **Show agent steps** to watch the routing and tool calls.
 
@@ -148,7 +183,8 @@ Microsoft accounts can't connect this way. Outlook.com and Hotmail stopped accep
 September 2024, and school Microsoft 365 accounts such as Simon's already had. Forward your job emails to a Gmail
 account instead, or add them by hand (below).
 
-- For Gmail, the app runs Gmail's own search, so only likely job emails are downloaded. Promotions and LinkedIn
+- For Gmail, the app runs Gmail's own search, so only likely job and networking emails (coffee chats,
+  referrals, introductions) are downloaded. Promotions and LinkedIn
   job alerts are left out.
 - The app only reads mail. It opens the inbox read-only (`EXAMINE`) and reads with `BODY.PEEK`, so messages stay
   unread. It never sends, moves or deletes anything.
@@ -169,9 +205,9 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 
 | File | What's in it |
 |---|---|
-| `st_recruiting.py` | Entry point: theme, navigation, and the sidebar's inbox, data-sources and creator cards. It loads the four pages and the H-1B table in a background thread while the title page shows |
+| `st_recruiting.py` | Entry point: theme, navigation, and the sidebar's inbox, data-sources and creator cards. It loads the five pages and the H-1B table in a background thread while the title page shows |
 | `page_welcome.py` | The title page: the hub in one sentence, two buttons in, and a card for each page |
-| `page_jobs.py`, `page_international.py`, `page_tracker.py`, `page_copilot.py` | The four pages |
+| `page_jobs.py`, `page_international.py`, `page_tracker.py`, `page_network.py`, `page_copilot.py` | The five pages |
 | `email_agent.py` | The LangGraph email router |
 | `copilot.py` | The Copilot's agents, tools, supervisor and router |
 | `insights.py` | The two AI briefs |
@@ -179,7 +215,9 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 | `sponsorship.py` | The sponsorship check: finds a posting's visa wording, reads it with the AI (or rules), combines it with H-1B data |
 | `h1b.py`, `build_h1b_data.py` | USCIS H-1B data: build, lookup and rankings |
 | `news.py` | Federal Register and Google News |
-| `inbox.py`, `tracker.py` | Demo inbox, IMAP and `.eml` parsing; the SQLite tracker |
+| `network.py` | The networking tracker: company matching, the LinkedIn export reader, what's due next with each contact, and the sample network |
+| `inbox.py`, `tracker.py` | Demo inbox, IMAP and `.eml` parsing; the SQLite tracker (applications, contacts and their history) |
+| `data/demo_inbox.json`, `data/demo_network.json` | The demo: Jordan's made-up emails and LinkedIn connections |
 | `app_data.py`, `config.py`, `ui.py`, `nav.py` | Caching, settings, the dashboard components (page header, stat tiles, cards, Kanban lanes) and their CSS, page registry |
 | `.streamlit/config.toml`, `assets/` | The theme (light and dark follow the viewer's system setting; switch in ⋮ → Settings), fonts, the seal and the creator photo. The type follows Rochester's brand: Inter for text, and Source Serif 4 for page titles, standing in for the brand's Ivy Presto, which isn't free; code is in JetBrains Mono. The dashboard layout takes its cues from Lovable's Hybrid Desk Booking template, in Rochester colors. Fill in `CREATOR` in `ui.py` for the sidebar card |
 
@@ -191,5 +229,8 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
   the recruiter, before ruling a job in or out.
 - The job feed covers the 77 employers in `companies.py`, not every company that hires MBAs.
 - The JSearch path was tested without a live key. The IMAP path was tested against a local test server that
-  behaves like Gmail, not a live account. The demo inbox is fictional.
+  behaves like Gmail, not a live account. The LinkedIn import was tested with made-up files in the export's
+  format, not a real archive. The demo inbox and network are fictional.
+- People are matched to companies by name, so a contact whose LinkedIn company is out of date counts at their
+  old employer.
 - On Community Cloud the tracker database lives on the app's temporary disk and resets when the app restarts.

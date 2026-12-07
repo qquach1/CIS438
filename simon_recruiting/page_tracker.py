@@ -1,4 +1,5 @@
-"""📬 Application Tracker: applications tracked automatically from the inbox by the AI email router."""
+"""📬 Application Tracker: applications tracked automatically from the inbox by the AI email router, which also
+logs the recruiters and contacts who write to the student (see the Networking page)."""
 import hashlib
 import imaplib
 import time
@@ -9,15 +10,17 @@ import pandas as pd
 import streamlit as st
 
 import nav
-from app_data import demo_messages, ensure_demo_synced, sync, tracker, workspace
+from app_data import demo_messages, ensure_demo_synced, network, sync, tracker, workspace
 from config import ROCHESTER_TZ
 from email_agent import graph_dot
 from inbox import LoginRefused, demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email, server_text
+from network import Network, describe
 from tracker import STAGES
-from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, icon, kpis, label, page_header, supported
+from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, icon, known_chip, kpis, label, page_header, supported
 
-ROUTE_LABELS = {"new_application": "🆕 New application", "status_update": "🔄 Status update", "ignore": "🚫 Ignored",
-                "error": "⚠️ Error"}
+ROUTE_LABELS = {"new_application": "🆕 New application", "status_update": "🔄 Status update",
+                "networking": "🤝 Networking", "ignore": "🚫 Ignored", "error": "⚠️ Error"}
+FILED = ("new_application", "status_update", "networking")  # routes that change the tracker or the network
 AUTO_SYNC_SECONDS = 120
 
 
@@ -41,6 +44,7 @@ def reset_demo():
     st.session_state.live_delivered = {}
     st.session_state.demo_synced = False
     st.session_state.pop("last_results", None)
+    st.session_state.pop("demo_network", None)  # Jordan's sample network comes back too
 
 
 def deliver_next_email():
@@ -63,14 +67,15 @@ def run_sync(messages: list[dict], label: str) -> None:
     st.session_state.last_results = [(m["subject"], d["route"], d.get("category", ""), a) for m, d, a in results]
     if any(d.get("category") == "offer" for _, d, _ in results):
         st.balloons()
-    changes = [action for _, decision, action in results if decision["route"] in ("new_application", "status_update")]
+    changes = [action for _, decision, action in results if decision["route"] in FILED]
     if len(changes) <= 3:
         for action in changes:
             st.toast(action, icon=":material/alt_route:")
     else:  # a first sync: one summary instead of a stack of toasts (the details are in the status box above)
-        added = sum(1 for _, d, _ in results if d["route"] == "new_application")
-        st.toast(f"The AI router filed {len(results)} emails: {added} new applications, "
-                 f"{len(changes) - added} status updates", icon=":material/alt_route:")
+        count = {route: sum(1 for _, d, _ in results if d["route"] == route) for route in FILED}
+        st.toast(f"The AI router filed {len(results)} emails: {count['new_application']} new applications, "
+                 f"{count['status_update']} status updates, {count['networking']} from contacts",
+                 icon=":material/alt_route:")
 
 
 def imap_workspace(address: str) -> str:
@@ -192,21 +197,25 @@ def connect_form():
 
 # ---------------------------------------------------------------- the board
 
-def app_card(app, stage: str, order: int) -> str:
+def app_card(app, stage: str, order: int, people: Network) -> str:
     platform = chip(app.platform, "gray") if app.platform else ""
+    works, _ = people.at(app.company)
+    known = (known_chip(f"You know {len(works)}", "\n".join(describe(p) for p in works))
+             if works and stage != "Rejected" else "")
     origin = chip("from dashboard", "gold") if app.created_by == "dashboard" else ""
     next_step = (f'<div class="next">{icon("arrow_forward")}<span>{esc(app.next_step)}</span></div>'
                  if app.next_step and stage != "Rejected" else "")
     return (f'<div class="sch-app" style="--stage:{STAGE_COLORS[stage]}; --i:{order}">'
             f'<div class="t">{esc(app.company)}</div><div class="r">{esc(app.role or "Role not stated")}</div>'
-            f'<div class="row">{icon("schedule")}Updated {ago(app.last_update)}</div>{platform}{origin}{next_step}</div>')
+            f'<div class="row">{icon("schedule")}Updated {ago(app.last_update)}</div>{platform}{origin}{known}'
+            f'{next_step}</div>')
 
 
-def board(apps: pd.DataFrame):
+def board(apps: pd.DataFrame, people: Network):
     """One column per stage, like a Kanban board: a tinted lane with a count, and a card per application."""
     for i, (column, stage) in enumerate(zip(st.columns(len(STAGES), gap="small"), STAGES)):
         cards = apps[apps["status"] == stage]
-        items = ("".join(app_card(app, stage, j) for j, app in enumerate(cards.itertuples()))
+        items = ("".join(app_card(app, stage, j, people) for j, app in enumerate(cards.itertuples()))
                  or '<div class="none">None yet</div>')
         column.html(f'<div class="sch-col" style="--stage:{STAGE_COLORS[stage]}; --i:{i}"><div class="head">'
                     f'{icon(STAGE_ICONS[stage])}{stage}<span class="n">{len(cards)}</span></div>{items}</div>')
@@ -287,13 +296,17 @@ def how_it_works():
     left.markdown(
         "1. A keyword pre-filter drops mail that can't be about an application (no AI call needed).\n"
         "2. The **router LLM** classifies the email with structured output: *application received, "
-        "assessment, interview, offer, rejection, other job email,* or *not job-related*.\n"
+        "assessment, interview, offer, rejection, networking, other job email,* or *not job-related*.\n"
         "3. It hands the email to a **specialist node**: the new-application extractor (company, role, "
-        "location, platform) or the status-update extractor (company, role, next step, date).")
+        "location, platform), the status-update extractor (company, role, next step, date, who signed it) "
+        "or the contact extractor (name, company, title, what they wrote about, next step).")
     right.markdown(
         "4. Plain code, not the AI, writes the result: it matches the email to an existing application "
         "(same company, closest role title) or creates one, and never moves an application backwards.\n"
-        "5. Emails are processed in parallel and applied in the order they arrived.\n\n"
+        "5. Emails from people (a recruiter's outreach, an alum's reply, a referral) take a **networking** "
+        "route: the person is added to your network on the **Networking** page, or moved along there. A "
+        "recruiter who signs an application email is added too.\n"
+        "6. Emails are processed in parallel and applied in the order they arrived.\n\n"
         "Every decision is logged under **AI activity**, and you can fix a stage by hand under **Timeline**.")
 
 
@@ -345,7 +358,7 @@ def render():
                 "**Jobs of the Week**." if st.session_state.inbox_mode == "imap" else
                 "No applications yet. Connect your inbox, or save jobs from **Jobs of the Week**.")
     else:
-        board(apps)
+        board(apps, network())
 
     tabs = st.tabs([":material/alt_route: AI activity", ":material/timeline: Timeline", ":material/alarm: Follow-ups",
                     ":material/add: Add an email", ":material/account_tree: How it works"])

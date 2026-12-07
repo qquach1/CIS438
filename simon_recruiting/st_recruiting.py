@@ -25,10 +25,10 @@ if not load_settings():
              "folder above it. On Streamlit Community Cloud, add `OPENAI_API_KEY` under the app's **Settings → Secrets**.")
     st.stop()
 
-# A new server takes a while to start: the four app pages import LangChain, LangGraph and pandas, and the H-1B table
+# A new server takes a while to start: the five app pages import LangChain, LangGraph and pandas, and the H-1B table
 # behind the jobs' sponsorship checks takes seconds to build. So each page imports its module when it runs, and a
 # background thread does all of it while the first visitor reads the title page, which shows at once.
-APP_PAGES = ["page_jobs", "page_international", "page_tracker", "page_copilot"]
+APP_PAGES = ["page_jobs", "page_international", "page_tracker", "page_network", "page_copilot"]
 
 
 def load_app_pages() -> None:
@@ -73,13 +73,15 @@ pages = {  # this run's own; nav.PAGES is shared by every session, so it may hol
                              url_path="international"),
     "tracker": st.Page(app_page("page_tracker"), title="Application Tracker", icon=":material/inbox:",
                        url_path="tracker"),
+    "network": st.Page(app_page("page_network"), title="Networking", icon=":material/handshake:",
+                       url_path="networking"),
     "copilot": st.Page(app_page("page_copilot"), title="Career Copilot", icon=":material/smart_toy:",
                        url_path="copilot"),
 }
 nav.PAGES.update(pages)
 page = st.navigation({"": [pages["welcome"]],
                       "Discover": [pages["jobs"], pages["international"]],
-                      "Your search": [pages["tracker"], pages["copilot"]]}, position="sidebar")
+                      "Your search": [pages["tracker"], pages["network"], pages["copilot"]]}, position="sidebar")
 
 if page is pages["welcome"]:
     page.run()
@@ -91,10 +93,11 @@ with st.spinner(f"Opening {page.title}…"):
     load_app_pages()
     if page is pages["jobs"] or page is pages["international"]:  # both open on the H-1B table
         ready.wait(timeout=90)
-from app_data import workspace  # noqa: E402
+from app_data import ensure_demo_network, workspace  # noqa: E402
 from companies import EMPLOYERS  # noqa: E402
 
 workspace()  # every session starts with its own demo inbox
+ensure_demo_network()  # and Jordan's sample LinkedIn connections
 
 connected = st.session_state.get("inbox_mode") == "imap"
 inbox, inbox_detail = (("Connected", st.session_state.get("imap", {}).get("address", "your inbox")) if connected

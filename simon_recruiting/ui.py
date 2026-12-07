@@ -21,6 +21,11 @@ STAGE_COLORS = {"Saved": "#8A94AD", "Applied": "#0066FD", "Assessment": "#66A2FF
                 "Offer": "#1FA971", "Rejected": "#E05252"}
 STAGE_ICONS = {"Saved": "bookmark", "Applied": "send", "Assessment": "quiz", "Interview": "forum",
                "Offer": "celebration", "Rejected": "block"}  # Material Symbols names
+# The coffee-chat board, in the application board's colors: gray to blue to gold to green
+NETWORK_COLORS = {"To reach out": "#8A94AD", "Reached out": "#0066FD", "In touch": "#66A2FF", "Chatted": "#FFC200",
+                  "Referred": "#1FA971"}
+NETWORK_ICONS = {"To reach out": "person_add", "Reached out": "send", "In touch": "forum", "Chatted": "coffee",
+                 "Referred": "handshake"}
 FUNCTION_ORDER = ["Product", "Strategy & Ops", "Corp Dev & Finance", "Consulting", "Marketing",
                   "Biz Dev & Partnerships", "General Management", "Operations", "Analytics", "Other MBA role"]
 TONES = ["blue", "amber", "green", "violet", "red", "navy"]  # tinted tiles: company avatars and stat icons
@@ -355,6 +360,30 @@ CSS = """
 .sch-ev .r { margin-top: .15rem; font-size: .84rem; color: var(--sch-ink); }
 .sch-ev .when { margin-top: .25rem; font-size: .74rem; color: var(--sch-muted); }
 
+/* ================================================================ networking */
+/* "You know 2 people at Stripe": the brand's navy and yellow, so it stands out among a card's chips */
+.sch-chip.net { background: light-dark(#001E5F, #FFD82B); color: light-dark(#FFFFFF, #001E5F); cursor: default; }
+.sch-chip.net .sch-icon { font-size: .95rem; color: light-dark(#FFD82B, #001E5F); }
+.sch-app .next.due { background: light-dark(#FFF4CC, rgba(255, 216, 43, .14)); color: light-dark(#6B5000, #FFE95F);
+  font-weight: 600; }
+.sch-app .next.due .sch-icon { color: inherit; }
+.sch-col .more { padding: .2rem .35rem; font-size: .74rem; color: var(--sch-faint); }
+.sch-firms { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: .75rem; }
+.sch-firm { padding: .85rem .95rem .9rem; border-radius: 12px; background: var(--sch-surface);
+  border: 1px solid var(--sch-line); box-shadow: var(--sch-shadow-sm); animation: sch-rise .45s var(--sch-ease) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms); }
+.sch-firm .top { display: flex; align-items: center; gap: .65rem; }
+.sch-firm .logo { flex: none; display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 10px;
+  font-size: .8rem; font-weight: 800; }
+.sch-firm .co { font-size: .9rem; font-weight: 650; line-height: 1.25; color: var(--sch-heading); }
+.sch-firm .meta { font-size: .75rem; line-height: 1.35; color: var(--sch-muted); }
+.sch-firm ul { margin: .6rem 0 0; padding: 0; list-style: none; }
+.sch-firm li { margin: .2rem 0 0; font-size: .78rem; line-height: 1.4; color: var(--sch-ink); }
+.sch-firm li span { color: var(--sch-muted); }
+.sch-steps { margin: .4rem 0 0; padding-left: 1.2rem; font-size: .86rem; line-height: 1.55; color: var(--sch-ink); }
+.sch-steps li { margin: .2rem 0; }
+.sch-steps b { color: var(--sch-heading); }
+
 /* ================================================================ International Hub */
 .sch-rule { padding: .75rem .6rem; border-bottom: 1px solid var(--sch-line); border-radius: 10px;
   transition: background-color .2s; animation: sch-rise .45s var(--sch-ease) backwards;
@@ -594,7 +623,7 @@ def sidebar(inbox: str, inbox_detail: str, connected: bool, employers: int, chat
             f'</div></details>'
             + creator_card()
             + '<div class="sch-side-note">A CIS438 student project. Not affiliated with or endorsed by the University '
-              'of Rochester or Simon Business School. The demo inbox is made up.</div></div>')
+              'of Rochester or Simon Business School. The demo inbox and network are made up.</div></div>')
 
 
 def creator_card() -> str:
@@ -612,6 +641,14 @@ def creator_card() -> str:
 def chip(text: str, tone: str = "", tip: str = "") -> str:
     hover = f' title="{esc(tip)}"' if tip else ""
     return f'<span class="sch-chip {tone}"{hover}>{esc(text)}</span>'
+
+
+def known_chip(text: str, tip: str = "") -> str:
+    """'You know 2 people at Stripe', naming them on hover."""
+    if not text:
+        return ""
+    hover = f' title="{esc(tip)}"' if tip else ""
+    return f'<span class="sch-chip net"{hover}>{icon("group")}{esc(text)}</span>'
 
 
 def ago(when) -> str:

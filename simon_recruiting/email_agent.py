@@ -1,15 +1,18 @@
 """AI email triage for the application tracker: a LangGraph router, like router.ipynb, over the inbox.
 
     email ──► router ──► new_application   (confirmation: who, which role, where, which platform)
-                    ├──► status_update     (assessment, interview, offer or rejection: who, what's next)
-                    └──► ignore            (newsletters, job alerts, recruiter outreach, anything else)
+                    ├──► status_update     (assessment, interview, offer or rejection: who, what's next, and
+                    │                       the recruiter who signed it)
+                    ├──► networking        (a recruiter's outreach, a contact's reply, a referral: who, where
+                    │                       they work, what's next)
+                    └──► ignore            (newsletters, job alerts, career-center events, anything else)
 
 The router LLM classifies each email with structured output; the specialist node it picks extracts the
 details that kind of email carries. The graph returns a decision, and tracker.Tracker.apply_decision()
-writes it to the database, in the order the emails arrived.
+writes it to the database, in the order the emails arrived: an application moves, or a contact is logged.
 
-A keyword pre-filter (inbox.looks_job_related) skips emails that can't be about an application, so
-the LLM only reads the ones that might be.
+A keyword pre-filter (inbox.looks_job_related) skips emails that can't be about an application or
+networking, so the LLM only reads the ones that might be.
 """
 from typing import Literal, TypedDict
 
@@ -21,26 +24,29 @@ from pydantic import BaseModel, Field
 from config import make_llm, today_local
 from inbox import looks_job_related
 
-ROUTES = ("new_application", "status_update", "ignore")
+ROUTES = ("new_application", "status_update", "networking", "ignore")
 
-ROUTER_PROMPT = """You triage an MBA student's inbox for their job-application tracker. Classify the email:
+ROUTER_PROMPT = """You triage an MBA student's inbox for their job-application and networking tracker. Classify the email:
 - application_received: the employer or a job site confirms the student applied (e.g. "Thank you for applying", "Your application was sent to ...", "We received your application").
 - assessment: an online assessment, case exercise, game-based test, HireVue or other recorded video interview, or skills test to complete.
 - interview: an invitation to schedule or attend a live interview (phone screen, video, on-site, superday, final round).
 - offer: a job offer, or a call to discuss an offer.
 - rejection: the employer is not moving forward, the role is filled or closed, or the application was withdrawn.
-- other_job: job-related but none of the above: job alerts and recommendations, recruiter outreach about a role the student hasn't applied to, networking, career-center events, reminders to finish an application.
+- networking: a person writing to the student one to one about their career, outside an application's own steps: a recruiter or headhunter reaching out about a role, an alum or other contact replying to the student or agreeing to a coffee chat or informational interview, an introduction, or a referral.
+- other_job: job-related but none of the above: job alerts and recommendations, career-center events, reminders to finish an application, mass mailings.
 - not_job: anything else (newsletters, shopping, school, personal).
-Judge by what the email says happened, not just keywords: "we'd love to see you apply" is other_job, not application_received."""
+Judge by what the email says happened, not just keywords: "we'd love to see you apply" is other_job, not application_received, unless a named person wrote it to the student personally (then networking)."""
 
 APPLICATION_PROMPT = """Extract the application this confirmation email is about. Use the hiring company, not the job site: for "Your application was sent to Wegmans" via LinkedIn, the company is Wegmans and the platform LinkedIn. Copy the job title as written. Leave a field empty if the email doesn't say."""
 
-STATUS_PROMPT = """This email moves a job application forward or ends it ({category}). Extract the hiring company (not the scheduling or assessment tool), the job title if stated, and what happens next. Today is {today}. Give next_step_date as YYYY-MM-DD only if the email states a date or deadline. Leave a field empty if the email doesn't say."""
+STATUS_PROMPT = """This email moves a job application forward or ends it ({category}). Extract the hiring company (not the scheduling or assessment tool), the job title if stated, and what happens next. Today is {today}. Give next_step_date as YYYY-MM-DD only if the email states a date or deadline. If a person signed the email (not a team, e.g. "Priya, Recruiting, DoorDash"), give their name and title. Leave a field empty if the email doesn't say."""
+
+NETWORKING_PROMPT = """A person wrote to an MBA student about their career: a recruiter's outreach, a reply to the student's coffee-chat request, an introduction or a referral. Extract who they are and what happens next, so the student's networking tracker can log them. Today is {today}. Use the name they sign with, in full if the email shows it. company is where the person works; regarding_company is the company of the role they wrote about, when that's a different company (a headhunter writing about a client's role). Leave a field empty if the email doesn't say."""
 
 
 class Route(BaseModel):
-    category: Literal["application_received", "assessment", "interview", "offer", "rejection", "other_job",
-                      "not_job"]
+    category: Literal["application_received", "assessment", "interview", "offer", "rejection", "networking",
+                      "other_job", "not_job"]
     reason: str = Field(description="One short sentence on why, quoting the email's key phrase")
 
 
@@ -60,6 +66,27 @@ class StatusDetails(BaseModel):
                                            "screen' or 'Complete the HireVue by Friday'; empty for a rejection")
     next_step_date: str = Field("", description="YYYY-MM-DD of an interview or deadline, if stated")
     summary: str = Field(description="One line for the timeline, e.g. 'Invited to a final-round superday'")
+    contact_name: str = Field("", description="The person who signed the email, e.g. 'Priya'; empty if a team or "
+                                              "no-reply address signed it")
+    contact_title: str = Field("", description="That person's title or team as signed, e.g. 'Recruiting'")
+
+
+class ContactDetails(BaseModel):
+    name: str = Field(description="The person's name as signed, in full if the email shows it, e.g. 'Casey Kim'")
+    company: str = Field("", description="Where the person works, e.g. 'Duolingo' or 'Talent Partners'")
+    title: str = Field("", description="Their job title or team, e.g. 'Senior Manager, Business Operations'")
+    relationship: str = Field("", description="'Recruiter' for a recruiter or headhunter; 'Simon alum' if they say "
+                                              "they went to Simon; otherwise empty")
+    kind: Literal["outreach", "reply", "introduction", "referral", "other"] = Field(
+        description="outreach: they're reaching out first; reply: they answer the student's message; introduction: "
+                    "they introduce the student to someone; referral: they referred the student for a role")
+    regarding_company: str = Field("", description="The company of the role or opportunity the email is about, if "
+                                                   "any, e.g. 'Veeva Systems'")
+    regarding_role: str = Field("", description="That role's title, if stated")
+    next_step: str = Field("", description="What the student should do next, in a few words, e.g. 'Send a calendar "
+                                           "invite for Tuesday 11:00 ET' or 'Reply if interested'")
+    summary: str = Field(description="One line for the contact's history, e.g. 'Agreed to a 20-minute chat about "
+                                     "the BizOps team'")
 
 
 class TriageState(TypedDict, total=False):
@@ -81,15 +108,16 @@ def build_triage_graph(llm=None):
     classify = llm.with_structured_output(Route)
     extract_application = llm.with_structured_output(ApplicationDetails)
     extract_status = llm.with_structured_output(StatusDetails)
+    extract_contact = llm.with_structured_output(ContactDetails)
 
-    def router(state: TriageState) -> Command[Literal["new_application", "status_update", "ignore"]]:
+    def router(state: TriageState) -> Command[Literal["new_application", "status_update", "networking", "ignore"]]:
         message = state["email"]
         if not looks_job_related(message):  # the keyword pre-filter: no LLM call needed
             return Command(update={"route": "ignore", "category": "not_job",
-                                   "reason": "No job-application words in the email (keyword pre-filter)"},
+                                   "reason": "No job or networking words in the email (keyword pre-filter)"},
                            goto="ignore")
         decision = classify.invoke([SystemMessage(ROUTER_PROMPT), HumanMessage(render(message))])
-        route = {"application_received": "new_application", "other_job": "ignore",
+        route = {"application_received": "new_application", "networking": "networking", "other_job": "ignore",
                  "not_job": "ignore"}.get(decision.category, "status_update")
         return Command(update={"route": route, "category": decision.category, "reason": decision.reason},
                        goto=route)
@@ -103,6 +131,11 @@ def build_triage_graph(llm=None):
         details = extract_status.invoke([SystemMessage(prompt), HumanMessage(render(state["email"]))])
         return {"details": details.model_dump()}
 
+    def networking(state: TriageState) -> dict:
+        prompt = NETWORKING_PROMPT.format(today=today_local().isoformat())
+        details = extract_contact.invoke([SystemMessage(prompt), HumanMessage(render(state["email"]))])
+        return {"details": details.model_dump()}
+
     def ignore(state: TriageState) -> dict:
         return {"details": {}}
 
@@ -110,6 +143,7 @@ def build_triage_graph(llm=None):
     graph.add_node("router", router)
     graph.add_node("new_application", new_application)
     graph.add_node("status_update", status_update)
+    graph.add_node("networking", networking)
     graph.add_node("ignore", ignore)
     graph.add_edge(START, "router")
     for route in ROUTES:
@@ -145,13 +179,16 @@ def graph_dot() -> str:
   router [label="🧭 Router LLM\\n(structured output)", fillcolor="#001E5F", fontcolor="white"];
   new_application [label="New application\\nextractor"];
   status_update [label="Status update\\nextractor"];
+  networking [label="Contact\\nextractor"];
   ignore [label="Ignore"];
   tracker [label="🗂️ Tracker\\n(SQLite)", shape=cylinder, fillcolor="#FFFFFF"];
   inbox -> prefilter -> router;
   router -> new_application [label="confirmation"];
   router -> status_update [label="assessment · interview\\noffer · rejection"];
-  router -> ignore [label="alerts · outreach\\nnot job"];
+  router -> networking [label="recruiter outreach\\nreplies · referrals"];
+  router -> ignore [label="alerts · events\\nnot job"];
   new_application -> tracker [label="create"];
-  status_update -> tracker [label="move stage"];
+  status_update -> tracker [label="move stage,\\nlog the recruiter"];
+  networking -> tracker [label="log the contact"];
   ignore -> tracker [label="log", style=dashed];
 }"""

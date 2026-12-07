@@ -14,6 +14,7 @@ from email_agent import build_triage_graph, triage
 from feed import JobFeed
 from inbox import demo_inbox
 from insights import jobs_brief, visa_brief
+from network import Network, seed_sample_network
 from tracker import Tracker
 
 
@@ -123,6 +124,21 @@ def sync(messages: list[dict]) -> list[tuple[dict, dict, str]]:
             continue  # not logged, so the next sync tries again
         results.append((message, decision, store.apply_decision(ws, message, decision)))
     return results
+
+
+def ensure_demo_network() -> None:
+    """Jordan's sample LinkedIn connections, put into each demo workspace once (again after Reset demo)."""
+    ws = workspace()
+    if st.session_state.get("inbox_mode") != "demo" or st.session_state.get("demo_network") == ws:
+        return
+    st.session_state.demo_network = ws  # before seeding, so it never happens twice
+    if tracker().contacts(ws).empty:
+        seed_sample_network(tracker(), ws)
+
+
+def network() -> Network:
+    """The session's contacts, indexed by company: who the student knows at each employer."""
+    return Network(tracker().contacts(workspace()))
 
 
 def ensure_demo_synced(read=sync) -> bool:
