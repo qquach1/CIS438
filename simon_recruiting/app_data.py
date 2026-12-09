@@ -15,6 +15,7 @@ import uuid
 import pandas as pd
 import streamlit as st
 
+import interview_prep
 import news
 from config import fast_model_name, today_local
 from email_agent import build_triage_graph, triage
@@ -129,7 +130,9 @@ def tracker() -> Tracker:
 
 @st.cache_resource(show_spinner=False)
 def triage_graph(model: str):
-    return build_triage_graph()
+    """The email router. For an interview invitation it also writes a prep pack, from the company's news, its posting
+    in the job feed and its H-1B record (see interview_prep.py)."""
+    return build_triage_graph(research=functools.partial(interview_prep.research, jobs=job_feed().jobs))
 
 
 @keep_latest
@@ -162,9 +165,9 @@ def ai_visa_brief(rules: list[dict], headlines: list[dict]) -> tuple[str, list[d
 
 
 def prefetch() -> None:
-    """Fetches the news, writes both AI briefs and reads the demo inbox, in background threads, so the first visitors
-    to the Jobs, International and Tracker pages (and the Copilot) find them ready. Called once per server, by the
-    warm-up in st_recruiting.py."""
+    """Fetches the news, writes both AI briefs and reads the demo inbox (writing its interview prep packs), in
+    background threads, so the first visitors to the Jobs, International and Tracker pages (and the Copilot) find them
+    ready. Called once per server, by the warm-up in st_recruiting.py."""
     def quietly(task):
         def run():
             try:
@@ -221,7 +224,9 @@ def read_emails(messages: list[dict]) -> list[dict]:
     """The AI router's decision on each email, in order. The demo inbox's emails are the same for every visitor, so the
     router reads each of them once per server and day (it's told the date), and later visitors get its decisions at
     once; one who arrives during a read waits for it instead of paying for another. Any other email (a connected
-    inbox's, or one pasted in) is read for its visitor alone. A failed read isn't kept, so the next sync tries again."""
+    inbox's, or one pasted in) is read for its visitor alone. A failed read isn't kept, so the next sync tries again;
+    nor is a read whose interview prep pack failed (that email is filed without one), so the next visitor's tries
+    again."""
     today, demo_ids = today_local().isoformat(), {message["id"] for message in demo_inbox()}
     keys = [(m["id"], m["received"][:10], today) if m["id"] in demo_ids else None for m in messages]
     if not any(keys):
@@ -230,7 +235,8 @@ def read_emails(messages: list[dict]) -> list[dict]:
         todo = [i for i, key in enumerate(keys) if key not in _demo_reads]
         fresh = dict(zip(todo, triage(triage_graph(fast_model_name()), [messages[i] for i in todo])))
         _demo_reads.update({keys[i]: decision for i, decision in fresh.items()
-                            if keys[i] is not None and decision["route"] != "error"})
+                            if keys[i] is not None and decision["route"] != "error"
+                            and not decision.get("prep", {}).get("failed")})
         return [copy.deepcopy(_demo_reads[key]) if key in _demo_reads else fresh[i] for i, key in enumerate(keys)]
 
 

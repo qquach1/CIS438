@@ -1,5 +1,6 @@
 """📬 Application Tracker: applications tracked automatically from the inbox by the AI email router, which also
-logs the recruiters and contacts who write to the student (see the Networking page)."""
+logs the recruiters and contacts who write to the student (see the Networking page) and writes a prep pack for each
+interview invitation."""
 import hashlib
 import imaplib
 import time
@@ -16,11 +17,14 @@ from email_agent import graph_dot
 from inbox import LoginRefused, demo_inbox, fetch_imap, imap_host_for, pasted_email, parse_email, server_text
 from network import Network, describe
 from tracker import STAGES
-from ui import STAGE_COLORS, STAGE_ICONS, ago, chip, esc, icon, known_chip, kpis, label, page_header, supported
+from ui import (STAGE_COLORS, STAGE_ICONS, ago, brief_header, chip, esc, icon, known_chip, kpis, label, page_header,
+                supported, typeset)
 
 ROUTE_LABELS = {"new_application": "🆕 New application", "status_update": "🔄 Status update",
                 "networking": "🤝 Networking", "ignore": "🚫 Ignored", "error": "⚠️ Error"}
 FILED = ("new_application", "status_update", "networking")  # routes that change the tracker or the network
+VISA_NOTE = ("STEM OPT needs a STEM-designated degree (such as Simon's STEM MBA option), a related role and an "
+             "employer enrolled in E-Verify. General information, not legal advice: check your own case with your DSO.")
 AUTO_SYNC_SECONDS = 120
 
 
@@ -197,8 +201,11 @@ def connect_form():
 
 # ---------------------------------------------------------------- the board
 
-def app_card(app, stage: str, order: int, people: Network) -> str:
+def app_card(app, stage: str, order: int, people: Network, prepped: bool = False) -> str:
     platform = chip(app.platform, "gray") if app.platform else ""
+    prep = (f'<span class="sch-chip gold" title="The email router wrote an interview prep pack for this: see Interview '
+            f'prep, below the board.">{icon("auto_awesome")}Interview prep</span>' if prepped and stage == "Interview"
+            else "")
     works, _ = people.at(app.company)
     known = (known_chip(f"You know {len(works)}", "\n".join(describe(p) for p in works))
              if works and stage != "Rejected" else "")
@@ -207,18 +214,103 @@ def app_card(app, stage: str, order: int, people: Network) -> str:
                  if app.next_step and stage != "Rejected" else "")
     return (f'<div class="sch-app" style="--stage:{STAGE_COLORS[stage]}; --i:{order}">'
             f'<div class="t">{esc(app.company)}</div><div class="r">{esc(app.role or "Role not stated")}</div>'
-            f'<div class="row">{icon("schedule")}Updated {ago(app.last_update)}</div>{platform}{origin}{known}'
-            f'{next_step}</div>')
+            f'<div class="row">{icon("schedule")}Updated {ago(app.last_update)}</div>{platform}{origin}{prep}'
+            f'{known}{next_step}</div>')
 
 
-def board(apps: pd.DataFrame, people: Network):
+def board(apps: pd.DataFrame, people: Network, packs: dict[int, dict]):
     """One column per stage, like a Kanban board: a tinted lane with a count, and a card per application."""
     for i, (column, stage) in enumerate(zip(st.columns(len(STAGES), gap="small"), STAGES)):
         cards = apps[apps["status"] == stage]
-        items = ("".join(app_card(app, stage, j, people) for j, app in enumerate(cards.itertuples()))
+        items = ("".join(app_card(app, stage, j, people, int(app.id) in packs)
+                         for j, app in enumerate(cards.itertuples()))
                  or '<div class="none">None yet</div>')
         column.html(f'<div class="sch-col" style="--stage:{STAGE_COLORS[stage]}; --i:{i}"><div class="head">'
                     f'{icon(STAGE_ICONS[stage])}{stage}<span class="n">{len(cards)}</span></div>{items}</div>')
+
+
+# ---------------------------------------------------------------- interview prep
+
+def prep_part(icon_name: str, title: str, body: str) -> str:
+    return f'<div class="h">{icon(icon_name)}{typeset(title)}</div>{body}'
+
+
+def prep_meta(app, pack: dict) -> str:
+    items = [("event", pack.get("interview") or "Interview"), ("work", app.role or "Role not stated"),
+             ("bolt", f"Written by the email router {ago(pack.get('written_at'))}")]
+    return ('<div class="sch-prep-meta">'
+            + "".join(f"<span>{icon(name)}{typeset(text)}</span>" for name, text in items) + "</div>")
+
+
+def prep_company(company: str, pack: dict) -> str:
+    """The pack's company half: the news worth knowing, and talking points for 'Why this company?'."""
+    news = "".join(f'<li><a href="{esc(item["link"])}" target="_blank">{typeset(item["title"])}</a> '
+                   f'<span class="src">{esc(item["source"])}{" · " + esc(item["date"]) if item["date"] else ""}</span>'
+                   f'<div>{typeset(item["takeaway"])}</div></li>' for item in pack.get("news", []))
+    why = "".join(f"<li>{typeset(point)}</li>" for point in pack.get("why_company", []))
+    return (prep_part("newspaper", "In the news", f'<ul class="news">{news}</ul>' if news else
+                      f'<p class="none">{typeset("No recent headlines about the company’s business.")}</p>')
+            + prep_part("favorite", f"Why {company}?", f"<ul>{why}</ul>"))
+
+
+def prep_visa(pack: dict) -> str:
+    """How to answer 'Will you need sponsorship?', with the employer's H-1B record."""
+    record = pack.get("h1b") or {}
+    if record.get("found"):
+        line = f"{record['approvals']:,} H-1B approvals in FY{record['year']}, {record['new_hires']:,} of them new hires"
+        stats = chip(record["tier"], "green" if record["approvals"] >= 10 else "gray") + f"<span>{typeset(line)}</span>"
+    else:
+        stats = chip("No H-1B record found", "gray") + f"<span>{typeset('under this name, FY2019–FY2022')}</span>"
+    return prep_part("flight_takeoff", '"Will you need sponsorship?"',
+                     f'<div class="visa"><div class="rec">{stats}</div>'
+                     f'<blockquote>{typeset(pack.get("sponsorship_answer", ""))}</blockquote>'
+                     f'<p>{typeset(pack.get("sponsorship_tip", ""))}</p></div>'
+                     f'<div class="note">{typeset(VISA_NOTE)}</div>')
+
+
+def prep_role(pack: dict, company: str) -> str:
+    """The pack's role half: what the role asks for, and the questions likely to come up."""
+    posting = pack.get("posting")
+    if posting:
+        where = "From the posting" if posting["same"] else f"From a similar {company} posting"
+        source = (f'{typeset(where)}: <a href="{esc(posting["url"])}" target="_blank">'
+                  f'{typeset(posting["title"])} ↗</a>')
+    else:
+        source = typeset("Typical for this kind of role: the posting isn't in the app's job feed.")
+    asks = "".join(f"<li>{typeset(item[:1].upper() + item[1:])}</li>" for item in pack.get("role_asks", []))
+    questions = "".join(f'<div class="q"><b>{typeset(q["question"])}</b><span>{typeset(q["tip"])}</span></div>'
+                        for q in pack.get("questions", []))
+    return (prep_part("checklist", "What the role asks for", f'<ul>{asks}</ul><div class="src">{source}</div>')
+            + prep_part("quiz", "Likely questions", questions))
+
+
+def prep_section(apps: pd.DataFrame, packs: dict[int, dict]):
+    """The prep packs the email router wrote for interview invitations, for the applications at the Interview stage.
+    The newest comes first, and is shown at once when an invitation brings it."""
+    ready = sorted((app for app in apps.itertuples() if app.status == "Interview" and int(app.id) in packs),
+                   key=lambda app: packs[int(app.id)].get("invited_on") or "", reverse=True)
+    if not ready:
+        return
+    by_id = {int(app.id): app for app in ready}
+    newest = (int(ready[0].id), packs[int(ready[0].id)].get("invited_on"))
+    if st.session_state.get("prep_newest") != newest or st.session_state.get("prep_pick") not in by_id:
+        st.session_state.prep_newest = newest  # a new invitation's pack (or a reset demo's): show it
+        st.session_state.prep_pick = newest[0]
+    st.subheader("Interview prep", anchor=False)
+    with st.container(key="brief_prep"):
+        head, controls = st.columns([2.3, 1], vertical_alignment="center")
+        with controls:
+            if len(by_id) > 1:
+                st.segmented_control("Interview", list(by_id), format_func=lambda i: by_id[i].company,
+                                     key="prep_pick", label_visibility="collapsed")
+            visa = st.toggle("International student", value=True, key="prep_visa",
+                             help="Adds how to answer “Will you need sponsorship?”, with the employer’s H-1B record")
+        app = by_id.get(st.session_state.get("prep_pick"), ready[0])
+        pack = packs[int(app.id)]
+        head.html(brief_header(f"Your interview prep: {app.company}") + prep_meta(app, pack))
+        left, right = st.columns(2, gap="large")
+        left.html(f'<div class="sch-prep">{prep_company(app.company, pack)}{prep_visa(pack) if visa else ""}</div>')
+        right.html(f'<div class="sch-prep">{prep_role(pack, app.company)}</div>')
 
 
 def timeline(apps: pd.DataFrame):
@@ -290,7 +382,8 @@ def add_email():
 
 def how_it_works():
     st.html(label("A LangGraph router reads every email", "account_tree",
-                  "Keyword pre-filter, then a router LLM, then a specialist extractor"))
+                  "Keyword pre-filter, then a router LLM, then a specialist extractor and, for an interview "
+                  "invitation, a prep writer"))
     st.graphviz_chart(graph_dot(), **supported(st.graphviz_chart, width="stretch"))
     left, right = st.columns(2, gap="large")
     left.markdown(
@@ -299,14 +392,18 @@ def how_it_works():
         "assessment, interview, offer, rejection, networking, other job email,* or *not job-related*.\n"
         "3. It hands the email to a **specialist node**: the new-application extractor (company, role, "
         "location, platform), the status-update extractor (company, role, next step, date, who signed it) "
-        "or the contact extractor (name, company, title, what they wrote about, next step).")
+        "or the contact extractor (name, company, title, what they wrote about, next step).\n"
+        "4. An **interview invitation** goes on to the **interview prep writer**. It gathers the company's "
+        "recent headlines (Google News), its posting in the job feed and its USCIS H-1B record, then two LLM "
+        "calls at once write the pack under **Interview prep**: the news, what the role asks for, likely "
+        "questions, *Why this company?* and how to answer *Will you need sponsorship?*")
     right.markdown(
-        "4. Plain code, not the AI, writes the result: it matches the email to an existing application "
+        "5. Plain code, not the AI, writes the result: it matches the email to an existing application "
         "(same company, closest role title) or creates one, and never moves an application backwards.\n"
-        "5. Emails from people (a recruiter's outreach, an alum's reply, a referral) take a **networking** "
+        "6. Emails from people (a recruiter's outreach, an alum's reply, a referral) take a **networking** "
         "route: the person is added to your network on the **Networking** page, or moved along there. A "
         "recruiter who signs an application email is added too.\n"
-        "6. Emails are processed in parallel and applied in the order they arrived.\n\n"
+        "7. Emails are processed in parallel and applied in the order they arrived.\n\n"
         "Every decision is logged under **AI activity**, and you can fix a stage by hand under **Timeline**.")
 
 
@@ -338,8 +435,9 @@ def render():
         status = ("Connected · syncs every 2 min", "green", "")
     else:
         status = ("Demo inbox", "amber", "science")
-    st.html(page_header("Application Tracker", "Apply anywhere. An AI email router reads your inbox and moves each "
-                        "application from Applied to Interview to Offer, with no typing.", *status))
+    st.html(page_header("Application Tracker", "Apply anywhere. An AI email router reads your inbox, moves each "
+                        "application from Applied to Interview to Offer and writes your interview prep, with no "
+                        "typing.", *status))
     banner = st.empty()
     banner.html(tracker_stats(store))
     inbox_panel()
@@ -350,6 +448,7 @@ def render():
 
     apps = store.applications(workspace())
     log = store.email_log(workspace())
+    packs = store.preps(workspace())
     banner.html(tracker_stats(store, apps, log))  # again, with the numbers after any sync above
 
     st.subheader("Your pipeline", anchor=False)
@@ -358,7 +457,8 @@ def render():
                 "**Jobs of the Week**." if st.session_state.inbox_mode == "imap" else
                 "No applications yet. Connect your inbox, or save jobs from **Jobs of the Week**.")
     else:
-        board(apps, network())
+        board(apps, network(), packs)
+        prep_section(apps, packs)
 
     tabs = st.tabs([":material/alt_route: AI activity", ":material/timeline: Timeline", ":material/alarm: Follow-ups",
                     ":material/add: Add an email", ":material/account_tree: How it works"])

@@ -10,8 +10,8 @@ DOORS = [
     ("jobs", "Jobs of the Week", "MBA-track roles from about 80 employers, ranked by fit and checked for sponsorship."),
     ("international", "International Hub", "What's changing for F-1 students, and which employers really sponsor "
                                            "H-1B visas."),
-    ("tracker", "Application Tracker", "Apply anywhere. An AI email router moves each application from Applied to "
-                                       "Offer."),
+    ("tracker", "Application Tracker", "Apply anywhere. An AI email router moves each application along and "
+                                       "writes your interview prep."),
     ("network", "Networking", "See who you know at every company that's hiring, and keep each coffee chat "
                               "moving."),
     ("copilot", "Career Copilot", "Ask anything. Four AI agents answer from the same live data as the dashboards."),
