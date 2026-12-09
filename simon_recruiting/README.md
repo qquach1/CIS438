@@ -15,7 +15,7 @@ The app opens on a title page that sums up the hub in one sentence and links to 
 |---|---|---|
 | **Jobs of the Week** | MBA-track roles from 77 employers' job boards, ranked by an MBA-fit score (asks for an MBA, MBA internship, core function, level, recency), with a sponsorship check on every posting, filters for visa holders, charts and Apply / Save buttons. | The **sponsorship check** reads what each posting says about visas (below), and a weekly brief is written from the feed's numbers (`gpt-4.1-mini`). |
 | **International Hub** | What's changing for F-1 students (Federal Register rules with comment deadlines, Google News), an H-1B lookup for any employer, top sponsors by industry and state, national trends, MBA roles likely to sponsor (and the postings that rule it out, in their own words), and CPT / OPT / STEM OPT / H-1B basics with official links. | A cited brief on recent rule changes (`gpt-4.1`). Code checks each rule's comment deadline and whether it names students, so the model can't call a closed comment period open or stretch a rule to cover OPT. |
-| **Application Tracker** | A Kanban board (Saved → Applied → Assessment → Interview → Offer / Rejected) that fills itself from email. Use the demo inbox ("Jordan", a made-up student) or connect a real inbox over IMAP. | A **LangGraph router** reads every email (below). |
+| **Application Tracker** | A Kanban board (Saved → Applied → Assessment → Interview → Offer / Rejected) that fills itself from email. Use the demo inbox ("Jordan", a made-up student) or connect a real inbox over IMAP. When an interview invitation arrives, its card gets an **interview prep pack**: the company's recent news, what the role asks for, likely questions, talking points for *"Why this company?"* and, for international students, how to answer *"Will you need sponsorship?"* with the employer's H-1B record. | A **LangGraph router** reads every email (below), and writes the prep pack for each interview invitation. |
 | **Networking** | Your LinkedIn connections (imported from LinkedIn's own export) and the people your inbox brings in, matched to companies, so job cards and tracker cards say *"You know 2 people at Stripe"*. A coffee-chat board (To reach out → Reached out → In touch → Chatted → Referred) shows when a follow-up or a thank-you note is due. | The email router's **networking route** adds a recruiter, an alum's reply or a referral to the board, or moves them along. The Copilot's networking agent drafts outreach and thank-you notes. |
 | **Career Copilot** | A chat over all of the above: *"Which product roles this week are likely to sponsor an H-1B?"*, *"Does DoorDash sponsor, and where does my application stand?"*, *"Who do I know at companies hiring for strategy & operations?"*, *"Draft a thank-you note for my last coffee chat."* | Four tool-using agents (jobs, visas, tracker, networking), coordinated by a **LangGraph supervisor** or a **router**. You can switch between them in the app. |
 
@@ -34,6 +34,8 @@ flowchart LR
     C -->|alerts, not job| I
     D --> T[(Tracker, SQLite)]
     E --> T
+    E -->|interview| P[Interview prep writer<br/>news, posting, H-1B record]
+    P --> T
     N --> T
 ```
 
@@ -41,14 +43,22 @@ flowchart LR
   structured output and returns `Command(goto=...)` to send it to a specialist node.
 - Emails are triaged in parallel with `graph.batch(..., max_concurrency=6)`, then applied oldest first.
 - Every visitor's demo inbox holds the same emails, so the router reads each of them once per server and day
-  and every visitor gets its decisions (`app_data.read_emails`). Emails from a connected inbox, or pasted in,
-  are read for their visitor alone.
+  and every visitor gets its decisions, prep packs included (`app_data.read_emails`). Emails from a connected
+  inbox, or pasted in, are read for their visitor alone.
 - Plain code, not the LLM, writes to the database (`tracker.apply_decision`). It matches the email to an
   application by company and the closest role title (rapidfuzz), and never moves an application backwards.
 - Networking mail (a recruiter reaching out, an alum's reply, an introduction, a referral) goes to the contact
   extractor, which pulls out the person, their company and title, and what they asked for. Code adds them to
   the network or moves them along the coffee-chat board, and a referral also adds *Referred by …* to the
   matching application. Recruiters who sign an application email join the network too.
+- An interview invitation goes on from the status-update extractor to the **interview prep writer**
+  (`interview_prep.py`). It gathers the company's headlines from the last 30 days (Google News), its posting in
+  the job feed (or a similar one, labeled as such) and its USCIS H-1B record. Two LLM calls then run at once, each
+  writing half the pack: the company half (the news worth knowing, *Why this company?*, what to say when asked
+  about sponsorship, and what the employer's H-1B record means for that answer) and the role half (what the role
+  asks for, likely questions with tips). The model cites headlines by number and code adds the links, so every
+  link is a real headline. The pack shows under **Interview prep**, and a later round's invitation replaces it.
+  Turning off **International student** hides the sponsorship part.
 - Every decision is logged under **AI activity**. Use **Timeline** to fix a stage by hand.
 
 ### Networking tracker (Networking, Jobs of the Week, Application Tracker)
@@ -126,7 +136,7 @@ the weekly brief counts both groups.
 | Public job-board APIs of the 77 employers in `companies.py`: 61 on Greenhouse, 11 on Ashby, 4 on Lever, and amazon.jobs' search | Jobs of the Week | Refreshed every 6 hours by a separate background process, so pages stay quick while it runs. A saved snapshot (`data/jobs_snapshot.json.gz`) shows instantly meanwhile. |
 | [USCIS H-1B Employer Data Hub](https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub), FY2019–FY2022 | H-1B lookup, rankings, sponsor badges | Built once into `data/h1b_employers.csv.gz` (118,140 employers). FY2022 is the latest complete year USCIS publishes. |
 | [Federal Register API](https://www.federalregister.gov/developers/documentation/api/v1) | Official rules and notices on OPT, CPT, F-1 and H-1B | Cached for 6 hours, then refreshed in the background |
-| Google News RSS | Visa headlines | Cached for 1 hour, then refreshed in the background |
+| Google News RSS | Visa headlines, and company news for interview prep packs | Visa headlines: cached for 1 hour, then refreshed in the background. A company's news: fetched for its prep pack, and reused for 6 hours |
 | JSearch on RapidAPI (optional) | LinkedIn and Indeed listings through Google for Jobs | Only with `JSEARCH_API_KEY` |
 
 LinkedIn and Indeed have no public job APIs and forbid scraping, so the app uses employers' own job boards, which
@@ -156,7 +166,7 @@ Optional settings, also read from `.env` or Streamlit secrets:
 | Setting | Default | What it changes |
 |---|---|---|
 | `OPENAI_MODEL` | `gpt-4.1` | The Copilot and the visa brief |
-| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | The email router, the jobs brief and the sponsorship check |
+| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | The email router and its interview prep packs, the jobs brief and the sponsorship check |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | An OpenAI-compatible endpoint |
 | `JSEARCH_API_KEY` | none | Adds LinkedIn and Indeed listings through JSearch |
 
@@ -219,6 +229,7 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 | `page_welcome.py` | The title page: the hub in one sentence, two buttons in, and a card for each page |
 | `page_jobs.py`, `page_international.py`, `page_tracker.py`, `page_network.py`, `page_copilot.py` | The five pages |
 | `email_agent.py` | The LangGraph email router |
+| `interview_prep.py` | Interview prep packs: what they're written from (the company's news, the posting, the H-1B record) and the writer |
 | `copilot.py` | The Copilot's agents, tools, supervisor and router |
 | `insights.py` | The two AI briefs |
 | `jobs.py`, `companies.py`, `feed.py` | Job-board fetchers, the MBA filter and fit score, the employer list, and the refresh, which runs in a Python process of its own so it never holds up the server |
@@ -238,6 +249,9 @@ python jobs.py --snapshot          # fetch every job board now and save a fresh 
 - The sponsorship check can misread a posting, so the sentence it relied on is always shown. Check it, and ask
   the recruiter, before ruling a job in or out.
 - The job feed covers the 77 employers in `companies.py`, not every company that hires MBAs.
+- An interview prep pack is a starting point, written from headlines and, when the job feed has it, the posting
+  (or a similar one). Check it before relying on it. Its sponsorship advice is general information, not legal
+  advice.
 - The JSearch path was tested without a live key. The IMAP path was tested against a local test server that
   behaves like Gmail, not a live account. The LinkedIn import was tested with made-up files in the export's
   format, not a real archive. The demo inbox and network are fictional.

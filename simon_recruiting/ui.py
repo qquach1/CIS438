@@ -321,6 +321,36 @@ CSS = """
 .stApp .sch-brief h4 { margin: 0; padding: 0; font-family: var(--sch-serif); font-size: 1.3rem; font-weight: 700;
   letter-spacing: -.01em; line-height: 1.2; color: var(--sch-heading); }
 
+/* ================================================================ interview prep: st.container(key="brief_prep") */
+.sch-chip > .sch-icon { font-size: .95rem; }
+.sch-prep-meta { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin-top: .5rem; font-size: .8rem;
+  color: var(--sch-muted); }
+.sch-prep-meta span { display: inline-flex; align-items: center; gap: .3rem; }
+.sch-prep-meta .sch-icon { font-size: 1rem; color: var(--sch-accent); }
+.sch-prep .h { display: flex; align-items: center; gap: .4rem; margin: .35rem 0 .45rem; font-size: .9rem;
+  font-weight: 700; color: var(--sch-heading); }
+.sch-prep .h ~ .h { margin-top: 1.15rem; }
+.sch-prep .h .sch-icon { font-size: 1.15rem; color: var(--sch-accent); }
+.sch-prep ul { margin: 0; padding-left: 1.1rem; }
+.sch-prep li { margin: 0 0 .4rem; font-size: .86rem; line-height: 1.45; color: var(--sch-ink); }
+.sch-prep .news a { font-weight: 600; }
+.sch-prep .news li > div { margin-top: .1rem; color: var(--sch-muted); }
+.sch-prep .src { margin-top: .3rem; font-size: .76rem; line-height: 1.4; color: var(--sch-muted); }
+.sch-prep .none { margin: 0; font-size: .82rem; color: var(--sch-muted); }
+.sch-prep .q { margin-bottom: .45rem; padding: .5rem .7rem; border-radius: 10px; background: var(--sch-panel);
+  border: 1px solid var(--sch-line); }
+.sch-prep .q b { display: block; font-size: .85rem; line-height: 1.4; color: var(--sch-heading); }
+.sch-prep .q span { display: block; margin-top: .15rem; font-size: .8rem; line-height: 1.4; color: var(--sch-muted); }
+.sch-prep .visa { padding: .65rem .8rem; border-radius: 10px; background: var(--sch-panel);
+  border: 1px solid var(--sch-line); }
+.sch-prep .visa .rec { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; font-size: .78rem;
+  color: var(--sch-muted); }
+.sch-prep .visa .rec .sch-chip { margin: 0; }
+.sch-prep blockquote { margin: .6rem 0 .45rem; padding: .05rem 0 .05rem .75rem; border-left: 3px solid var(--sch-accent);
+  font-size: .88rem; line-height: 1.5; font-style: italic; color: var(--sch-heading); }
+.sch-prep .visa p { margin: 0; font-size: .82rem; line-height: 1.45; color: var(--sch-ink); }
+.sch-prep .note { margin-top: .45rem; font-size: .74rem; line-height: 1.4; color: var(--sch-faint); }
+
 /* ================================================================ application tracker */
 .sch-col { display: flex; flex-direction: column; gap: .55rem; min-height: 8rem; padding: .55rem; border-radius: 14px;
   background: var(--sch-panel); border: 1px solid var(--sch-line); animation: sch-rise .45s var(--sch-ease) backwards;
@@ -613,7 +643,7 @@ def sidebar(inbox: str, inbox_detail: str, connected: bool, employers: int, chat
                ("gavel", "Federal Register rules and notices"),
                ("newspaper", "Google News on OPT, CPT, H-1B and F-1 visas")]
     models = [("forum", f"{chat_model}: Career Copilot, visa brief"),
-              ("bolt", f"{fast_model}: email router, jobs brief, sponsorship check")]
+              ("bolt", f"{fast_model}: email router and interview prep, jobs brief, sponsorship check")]
     tone = "green" if connected else "amber"
     return (f'<div class="sch-side"><div class="sch-ws"><div class="ic t-{tone}">{icon("mail")}</div>'
             f'<div><div class="k">Tracker inbox</div><div class="v">{esc(inbox)}</div>'

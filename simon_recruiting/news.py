@@ -30,8 +30,8 @@ FEDERAL_REGISTER_TERMS = ('"optional practical training"', '"curricular practica
                           '"F-1" nonimmigrant students')
 
 
-def google_news(query: str, days: int = 30, limit: int = 40) -> list[dict]:
-    resp = requests.get("https://news.google.com/rss/search", headers=HEADERS, timeout=20, params={
+def google_news(query: str, days: int = 30, limit: int = 40, timeout: float = 20) -> list[dict]:
+    resp = requests.get("https://news.google.com/rss/search", headers=HEADERS, timeout=timeout, params={
         "q": f"{query} when:{days}d", "hl": "en-US", "gl": "US", "ceid": "US:en"})
     resp.raise_for_status()
     items = []

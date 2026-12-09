@@ -1,10 +1,11 @@
-"""The application tracker's database (SQLite): applications and their timeline, the student's network (contacts
-and what happened with each), and every email triaged.
+"""The application tracker's database (SQLite): applications and their timeline, interview prep packs, the student's
+network (contacts and what happened with each), and every email triaged.
 
 Everything belongs to a workspace: one per connected inbox, and a throwaway one per demo session.
 The AI never writes here directly: email_agent.py decides what an email means, and apply_decision()
 turns that decision into a status change, or a logged contact, with plain, predictable code.
 """
+import json
 import sqlite3
 import threading
 from contextlib import closing
@@ -53,6 +54,9 @@ CREATE TABLE IF NOT EXISTS contacts (
 CREATE TABLE IF NOT EXISTS touchpoints (
     id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, contact_id INTEGER NOT NULL, happened_on TEXT,
     kind TEXT, summary TEXT, email_id TEXT DEFAULT '', application_id INTEGER);
+CREATE TABLE IF NOT EXISTS preps (
+    workspace TEXT NOT NULL, application_id INTEGER NOT NULL, email_id TEXT DEFAULT '', invited_on TEXT,
+    pack TEXT NOT NULL, PRIMARY KEY (workspace, application_id));
 CREATE INDEX IF NOT EXISTS applications_workspace ON applications (workspace);
 CREATE INDEX IF NOT EXISTS events_workspace ON events (workspace, application_id);
 CREATE INDEX IF NOT EXISTS contacts_workspace ON contacts (workspace);
@@ -108,6 +112,13 @@ class Tracker:
         frame = self._read("SELECT * FROM emails WHERE workspace = ? ORDER BY received DESC", (workspace,))
         frame["received"] = pd.to_datetime(frame["received"], utc=True, errors="coerce")
         return frame
+
+    def preps(self, workspace: str) -> dict[int, dict]:
+        """Each application's interview prep pack, by application id, with when its invitation arrived."""
+        rows = self._read("SELECT application_id, email_id, invited_on, pack FROM preps WHERE workspace = ?",
+                          (workspace,))
+        return {int(row.application_id): {**json.loads(row.pack), "email_id": row.email_id,
+                                          "invited_on": row.invited_on} for row in rows.itertuples()}
 
     def seen_email_ids(self, workspace: str) -> set[str]:
         return set(self._read("SELECT email_id FROM emails WHERE workspace = ?", (workspace,))["email_id"])
@@ -181,6 +192,16 @@ class Tracker:
                     "applied_on = COALESCE(applied_on, CASE WHEN ? != 'Saved' THEN ? END) "
                     "WHERE id = ? AND workspace = ?",
                     (status, when, next_step, next_step_date, status, when, application_id, workspace))
+
+    def save_prep(self, workspace: str, application_id: int, email_id: str, when: str, pack: dict) -> None:
+        """An interview invitation's prep pack, kept with its application: one each. A later invitation's (the
+        final round after the first) replaces it; an earlier one's, read late, doesn't."""
+        with self._lock, closing(self._connect()) as db, db:
+            row = db.execute("SELECT invited_on FROM preps WHERE workspace = ? AND application_id = ?",
+                             (workspace, application_id)).fetchone()
+            if row is None or (row["invited_on"] or "") <= when:
+                db.execute("INSERT OR REPLACE INTO preps VALUES (?,?,?,?,?)",
+                           (workspace, application_id, email_id, when, json.dumps(pack)))
 
     def log_email(self, workspace: str, email: dict, decision: dict, action: str, application_id: int | None) -> None:
         self._write("INSERT OR REPLACE INTO emails VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -294,7 +315,7 @@ class Tracker:
             return db.execute(f"DELETE FROM contacts WHERE {where}", params).rowcount
 
     def delete_workspace(self, workspace: str) -> None:
-        for table in ("applications", "events", "emails", "contacts", "touchpoints"):
+        for table in ("applications", "events", "emails", "contacts", "touchpoints", "preps"):
             self._write(f"DELETE FROM {table} WHERE workspace = ?", (workspace,))
 
     def purge_demo_workspaces(self, older_than_hours: int = 24) -> None:
@@ -327,6 +348,7 @@ class Tracker:
         when = email["received"]
         summary = details.get("summary") or f"{stage}: {role or company}"
         found = self.find_application(workspace, company, role)
+        moved = True  # whether this email set the application's stage
         if not found:
             app_id = self.add_application(workspace, company, role, stage, when, location=details.get("location", ""),
                                           platform=details.get("platform", ""), summary=summary,
@@ -338,7 +360,7 @@ class Tracker:
             current = found["status"]
             # an email that arrives out of order ("received" after "interview") never moves an application back
             if current in ("Rejected", "Offer") and stage not in ("Rejected", "Offer"):
-                action = f"Logged on {found['company']} (stays {current})"
+                action, moved = f"Logged on {found['company']} (stays {current})", False
             elif STAGE_ORDER[stage] >= STAGE_ORDER[current] or stage == "Rejected":
                 previous = found.get("last_update")
                 latest = max(pd.Timestamp(when), previous) if pd.notna(previous) else pd.Timestamp(when)
@@ -347,7 +369,11 @@ class Tracker:
                 action = (f"Moved {found['company']} from {current} to {stage}" if stage != current
                           else f"Updated {found['company']} ({stage})")
             else:
-                action = f"Logged on {found['company']} (stays {current})"
+                action, moved = f"Logged on {found['company']} (stays {current})", False
+        prep = decision.get("prep") or {}
+        if prep and not prep.get("failed") and stage == "Interview" and moved:  # the router wrote a prep pack
+            self.save_prep(workspace, app_id, email["id"], when, prep)
+            action += " · interview prep ready"
         action += self.log_recruiter(workspace, email, details, found["company"] if found else company, app_id,
                                      summary)
         self.log_email(workspace, email, decision, action, app_id)

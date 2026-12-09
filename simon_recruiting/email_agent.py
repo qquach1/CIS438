@@ -2,18 +2,22 @@
 
     email ──► router ──► new_application   (confirmation: who, which role, where, which platform)
                     ├──► status_update     (assessment, interview, offer or rejection: who, what's next, and
-                    │                       the recruiter who signed it)
+                    │         │             the recruiter who signed it)
+                    │         └──► interview_prep  (an interview invitation: a prep pack for it, written from
+                    │                              the company's news, the posting and its H-1B record)
                     ├──► networking        (a recruiter's outreach, a contact's reply, a referral: who, where
                     │                       they work, what's next)
                     └──► ignore            (newsletters, job alerts, career-center events, anything else)
 
 The router LLM classifies each email with structured output; the specialist node it picks extracts the
 details that kind of email carries. The graph returns a decision, and tracker.Tracker.apply_decision()
-writes it to the database, in the order the emails arrived: an application moves, or a contact is logged.
+writes it to the database, in the order the emails arrived: an application moves, or a contact is logged,
+and an interview's prep pack is kept with its application.
 
 A keyword pre-filter (inbox.looks_job_related) skips emails that can't be about an application or
 networking, so the LLM only reads the ones that might be.
 """
+import logging
 from typing import Literal, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -23,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from config import make_llm, today_local
 from inbox import looks_job_related
+from interview_prep import write_prep
 
 ROUTES = ("new_application", "status_update", "networking", "ignore")
 
@@ -95,6 +100,7 @@ class TriageState(TypedDict, total=False):
     category: str
     reason: str
     details: dict
+    prep: dict  # an interview invitation's prep pack (interview_prep.write_prep)
 
 
 def render(message: dict) -> str:
@@ -102,8 +108,11 @@ def render(message: dict) -> str:
             f"{message['body'][:4000]}")
 
 
-def build_triage_graph(llm=None):
-    """The router graph. Each run takes {"email": {...}} and returns the route, category, reason and details."""
+def build_triage_graph(llm=None, research=None):
+    """The router graph. Each run takes {"email": {...}} and returns the route, category, reason and details, and for
+    an interview invitation a prep pack. research(company, role) gathers what a pack is written from
+    (interview_prep.research); without it, the router writes none."""
+    writer = (llm or make_llm(fast=True, temperature=0.3)) if research else None  # the prep packs' writer
     llm = llm or make_llm(fast=True, temperature=0)
     classify = llm.with_structured_output(Route)
     extract_application = llm.with_structured_output(ApplicationDetails)
@@ -139,6 +148,19 @@ def build_triage_graph(llm=None):
     def ignore(state: TriageState) -> dict:
         return {"details": {}}
 
+    def interview_prep(state: TriageState) -> dict:
+        """An interview invitation: the router also writes the student a prep pack for it."""
+        details = state.get("details") or {}
+        company, role = (details.get("company") or "").strip(), (details.get("role") or "").strip()
+        if not company:
+            return {}
+        try:
+            return {"prep": write_prep(writer, render(state["email"]), company, role, research(company, role))}
+        except Exception as err:  # the email is still filed, without a prep pack (see app_data.read_emails)
+            logging.getLogger(__name__).warning("Interview prep for %s failed: %s: %s", company,
+                                                type(err).__name__, err)
+            return {"prep": {"failed": f"{type(err).__name__}: {err}"[:300]}}
+
     graph = StateGraph(TriageState)
     graph.add_node("router", router)
     graph.add_node("new_application", new_application)
@@ -147,13 +169,21 @@ def build_triage_graph(llm=None):
     graph.add_node("ignore", ignore)
     graph.add_edge(START, "router")
     for route in ROUTES:
-        graph.add_edge(route, END)
+        if not (route == "status_update" and research):
+            graph.add_edge(route, END)
+    if research:
+        graph.add_node("interview_prep", interview_prep)
+        graph.add_conditional_edges(
+            "status_update", lambda state: "interview_prep" if state.get("category") == "interview" else END,
+            ["interview_prep", END])
+        graph.add_edge("interview_prep", END)
     return graph.compile()
 
 
 def triage(graph, messages: list[dict], max_concurrency: int = 6) -> list[dict]:
     """Run the router over several emails at once (the LLM calls run in parallel). Returns one decision per
-    email, in the same order; an email whose LLM call failed gets route 'error'."""
+    email, in the same order; an email whose LLM call failed gets route 'error'. An interview invitation's
+    decision carries its prep pack under 'prep'."""
     if not messages:
         return []
     results = graph.batch([{"email": m} for m in messages], config={"max_concurrency": max_concurrency},
@@ -164,7 +194,8 @@ def triage(graph, messages: list[dict], max_concurrency: int = 6) -> list[dict]:
             decisions.append({"route": "error", "category": "", "reason": f"{type(result).__name__}: {result}",
                               "details": {}})
         else:
-            decisions.append({key: result.get(key, "") for key in ("route", "category", "reason", "details")})
+            decisions.append({**{key: result.get(key, "") for key in ("route", "category", "reason", "details")},
+                              "prep": result.get("prep") or {}})
     return decisions
 
 
@@ -181,6 +212,7 @@ def graph_dot() -> str:
   status_update [label="Status update\\nextractor"];
   networking [label="Contact\\nextractor"];
   ignore [label="Ignore"];
+  prep [label="✍️ Interview prep writer\\n(news · posting · H-1B record)"];
   tracker [label="🗂️ Tracker\\n(SQLite)", shape=cylinder, fillcolor="#FFFFFF"];
   inbox -> prefilter -> router;
   router -> new_application [label="confirmation"];
@@ -188,6 +220,8 @@ def graph_dot() -> str:
   router -> networking [label="recruiter outreach\\nreplies · referrals"];
   router -> ignore [label="alerts · events\\nnot job"];
   new_application -> tracker [label="create"];
+  status_update -> prep [label="interview"];
+  prep -> tracker [label="prep pack"];
   status_update -> tracker [label="move stage,\\nlog the recruiter"];
   networking -> tracker [label="log the contact"];
   ignore -> tracker [label="log", style=dashed];
