@@ -156,7 +156,7 @@ def hero() -> str:
             '<div><div class="name">Simon Career Hub</div><div class="what">MBA recruiting dashboard</div></div></div>'
             '<span class="tag"><i aria-hidden="true"></i>A CIS438 capstone</span></header>'
             '<section class="sch-w-hero"><p class="eyebrow">For Simon Business School MBA students</p>'
-            '<h1>Your MBA search, <em>in one calm place.</em></h1>'
+            '<h1>Your MBA search, <em>in one chill place.</em></h1>'
             f'<p class="lead">{typeset(LEAD)}</p></section>')
 
 
